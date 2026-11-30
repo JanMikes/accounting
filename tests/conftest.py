@@ -153,7 +153,7 @@ def other_supplier() -> Supplier:
         id="supplier",
         name="Petr Druhý",
         address=Address("Jiná 9", "600 00", "Brno"),
-        company_id="27074358",
+        company_id="44444444",
         email="petr@example.com",
         bank_account=BankAccount.from_czech(PREFERRED_ACCOUNT, swift="GIBACZPX"),
     )
