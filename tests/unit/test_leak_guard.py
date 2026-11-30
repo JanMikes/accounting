@@ -7,7 +7,9 @@ import sys
 from pathlib import Path
 from types import ModuleType
 
-from tests.conftest import PREFERRED_ACCOUNT, seed_legacy_root
+from tests.conftest import PREFERRED_ACCOUNT, other_supplier, seed_legacy_root, seed_profile
+
+PUBLIC = ("Testovací Dodavatel",)  # stands in for the repo's git identity name
 
 
 def load_guard() -> ModuleType:
@@ -25,7 +27,7 @@ guard = load_guard()
 
 def findings(tmp_path: Path, text: str, name: str = "src/x.py") -> list[str]:
     settings = seed_legacy_root(tmp_path / "books")
-    secrets = guard.load_secrets(settings.data_root)
+    secrets = guard.load_secrets(settings.data_root, PUBLIC)
     return list(guard.scan([(name, text)], secrets))
 
 
@@ -62,3 +64,43 @@ def test_tracked_data_files_are_flagged(tmp_path: Path) -> None:
     assert findings(tmp_path, "", name="config.toml")
     assert not findings(tmp_path, "", name="config.example.toml")
     assert not findings(tmp_path, "", name="tests/fixtures/data/invoices.json")
+
+
+def profile_findings(root: Path, text: str, public: tuple[str, ...] = PUBLIC) -> list[str]:
+    return list(guard.scan([("src/x.py", text)], guard.load_secrets(root, public)))
+
+
+def test_reads_every_profile_and_the_old_root(tmp_path: Path) -> None:
+    root = tmp_path / "books"
+    seed_legacy_root(root)
+    seed_profile(root, "jana")
+    seed_profile(root, "petr", other_supplier())
+    for leaked in ("IČ 27074358", "Jiná 9", "petr@example.com", "client Acme s.r.o."):
+        assert profile_findings(root, leaked), leaked
+
+
+def test_other_issuers_name_is_private_owner_name_is_not(tmp_path: Path) -> None:
+    root = tmp_path / "books"
+    seed_profile(root, "jana")
+    seed_profile(root, "petr", other_supplier())
+    assert profile_findings(root, "Faktury pro Petr Druhý")
+    assert profile_findings(root, "Faktury pro PETR DRUHÝ")
+    assert not profile_findings(root, "Copyright Testovací Dodavatel")
+    # without the identity exemption the owner's name is private too
+    assert profile_findings(root, "Copyright Testovací Dodavatel", public=())
+
+
+def test_profile_names_are_private_unless_part_of_the_identity(tmp_path: Path) -> None:
+    root = tmp_path / "books"
+    seed_profile(root, "jana")
+    seed_profile(root, "petr-druhy", other_supplier())
+    assert profile_findings(root, "accounting --profile petr-druhy")
+    assert profile_findings(root, "accounting --profile jana", public=())
+    assert not profile_findings(root, "accounting --profile jana", public=("Jana Testová",))
+    seed_profile(root, "ana")  # too short to scan without false positives
+    assert not profile_findings(root, "banana ana")
+
+
+def test_public_identity_names_come_from_git() -> None:
+    names = guard.public_identity_names()
+    assert names and all(n.strip() for n in names)

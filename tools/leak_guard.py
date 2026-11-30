@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """Leak guard — keeps private data out of this PUBLIC repository.
 
-The deny-list is built at runtime from the private data directory (supplier, clients, invoices),
-so no secret value ever has to be written into the repo itself. Findings are printed masked.
+The deny-list is built at runtime from the private data root — EVERY issuer profile in it
+(profiles/<slug>/: supplier, clients, invoices) plus an old single-book root — so no secret
+value ever has to be written into the repo itself. Findings are printed masked.
 
 Checks:
-  1. private values (IČ, DIČ, accounts, IBANs, e-mails, phones, streets, client names, …)
-     do not appear in the scanned content;
+  1. private values (IČ, DIČ, accounts, IBANs, e-mails, phones, streets, client names, supplier
+     names, profile names, …) do not appear in the scanned content. A supplier name is public
+     only if it is the repository's git identity (author/committer name, user.name) — that
+     name is in LICENSE and every commit anyway; every other issuer's name is private;
   2. no data/PDF files are tracked;
   3. (--history) every commit author/committer e-mail is a GitHub noreply address.
 
@@ -25,6 +28,7 @@ import argparse
 import re
 import subprocess
 import sys
+import unicodedata
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -48,6 +52,7 @@ GENERIC = {
     "0308",
     "praha",
 }
+PROFILE_SLUG = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$")
 FORBIDDEN_TRACKED = re.compile(r"(\.pdf$|(^|/)data/[^/]+\.json$|(^|/)config\.toml$|\.env$)")
 FIXTURE_ALLOWED = re.compile(r"^tests/")
 NOREPLY = re.compile(r"(@users\.noreply\.github\.com|^noreply@github\.com)$")
@@ -90,6 +95,23 @@ def _add(out: dict[str, Secret], label: str, value: Any, min_len: int = 4) -> No
         _add(out, label, value.split("/")[0].split("-")[-1], min_len=6)  # bare account number
 
 
+def _fold(text: str) -> str:
+    ascii_text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
+    return ascii_text.casefold().strip()
+
+
+def _is_public(value: Any, public_names: Iterable[str]) -> bool:
+    """A public identity name, or one word of it (e.g. a profile named after its owner)."""
+    if not isinstance(value, str):
+        return False
+    folded = _fold(value)
+    for name in public_names:
+        public = _fold(name)
+        if folded == public or folded in public.replace("-", " ").split():
+            return True
+    return False
+
+
 def _party(out: dict[str, Secret], prefix: str, d: dict[str, Any], include_name: bool) -> None:
     if include_name:
         _add(out, f"{prefix}.name", d.get("name") or d.get("nazev"))
@@ -113,29 +135,59 @@ def _party(out: dict[str, Secret], prefix: str, d: dict[str, Any], include_name:
         _add(out, f"{prefix}.person_email", person.get("email"))
 
 
-def load_secrets(data_dir: Path) -> list[Secret]:
-    """Everything private we can find in the data dir. The supplier's own NAME is public
-    (it is the GitHub account owner's name) and therefore not included."""
+def load_secrets(data_root: Path, public_names: Iterable[str] = ()) -> list[Secret]:
+    """Everything private in the data root: all profiles' books (and an old root book).
+    Supplier names and profile names are private unless they are a public identity name."""
+    public = list(public_names)
     found: dict[str, Secret] = {}
-    files = [p for p in data_dir.rglob("*.json") if ".backups" not in p.parts]
+    files = [p for p in data_root.rglob("*.json") if ".backups" not in p.parts]
     for path in files:
         try:
             doc = read_json(path)
         except (ValueError, OSError):
             continue
-        if "supplier" in doc:
-            _party(found, "supplier", doc["supplier"], include_name=False)
+        supplier = doc.get("supplier")
+        if isinstance(supplier, dict):
+            _party(found, "supplier", supplier, include_name=False)
+            if not _is_public(supplier.get("name"), public):
+                _add(found, "supplier.name", supplier.get("name"))
         if "jmeno" in doc and "ic" in doc:  # legacy dodavatel.json
             _party(found, "supplier", doc, include_name=False)
+            if not _is_public(doc.get("jmeno"), public):
+                _add(found, "supplier.name", doc.get("jmeno"))
         for client in doc.get("clients", []) + doc.get("kontakty", []):
             _party(found, "client", client, include_name=True)
         for invoice in doc.get("invoices", []):
             _party(found, "invoice.client", invoice.get("client") or {}, include_name=True)
+            snapshot = invoice.get("supplier") or {}
+            _party(found, "invoice.supplier", snapshot, include_name=False)
+            if not _is_public(snapshot.get("name"), public):
+                _add(found, "invoice.supplier.name", snapshot.get("name"))
             account = invoice.get("bank_account") or {}
             _add(found, "invoice.account", account.get("number"))
             _add(found, "invoice.iban", account.get("iban"))
             _add(found, "invoice.source_url", invoice.get("source_url"))
+    profiles_dir = data_root / "profiles"
+    if profiles_dir.is_dir():
+        for entry in profiles_dir.iterdir():
+            slug = entry.name
+            if entry.is_dir() and PROFILE_SLUG.fullmatch(slug) and not _is_public(slug, public):
+                _add(found, "profile.name", slug)
     return list(found.values())
+
+
+def public_identity_names() -> list[str]:
+    """Names already public in this repository: every commit's author/committer + user.name."""
+    names = set(_git("log", "--all", "--format=%an%n%cn").splitlines()) if _has_commits() else set()
+    configured = subprocess.run(
+        ["git", "config", "user.name"], cwd=ROOT, capture_output=True, text=True
+    ).stdout.strip()
+    names.add(configured)
+    return sorted(n for n in names if n.strip())
+
+
+def _has_commits() -> bool:
+    return bool(_git("rev-parse", "--all").strip())
 
 
 def _git(*args: str) -> str:
@@ -163,7 +215,7 @@ def _tree() -> Iterator[tuple[str, str]]:
 
 
 def _history() -> Iterator[tuple[str, str]]:
-    if not _git("rev-parse", "--all").strip():
+    if not _has_commits():
         return
     yield (
         "git history (diffs + messages)",
@@ -204,14 +256,14 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--staged", action="store_true")
     mode.add_argument("--tree", action="store_true")
     mode.add_argument("--history", action="store_true")
-    parser.add_argument("--data-dir", help="Override the data dir used to build the deny-list.")
+    parser.add_argument("--data-dir", help="Override the data root used to build the deny-list.")
     args = parser.parse_args(argv)
 
-    data_dir = load_settings(data_dir_override=args.data_dir).data_root
-    secrets = load_secrets(data_dir) if data_dir.is_dir() else []
+    data_root = load_settings(data_dir_override=args.data_dir).data_root
+    secrets = load_secrets(data_root, public_identity_names()) if data_root.is_dir() else []
     if not secrets:
         print(
-            f"leak-guard: no private data found at {data_dir} — value scan skipped (structural checks only)"
+            f"leak-guard: no private data found at {data_root} — value scan skipped (structural checks only)"
         )
 
     if args.staged:
