@@ -1,0 +1,42 @@
+# ── PRIVATE DATA — must never be committed (public repo) ──────────────
+# Real data lives OUTSIDE the repo (default ~/Documents/Fakturace).
+# These patterns are a second line of defence in case something lands here.
+config.toml
+.env
+.env.*
+!.env.example
+/data/
+/vystavene-faktury/
+*.pdf
+*.sqlite
+*.db
+# Legacy prototype JSON names (Czech) — never commit real data files
+dodavatel.json
+kontakty.json
+faktury.json
+# Except fictional test fixtures
+!tests/fixtures/**/*.json
+
+# ── Python / tooling ──────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+dist/
+build/
+*.egg-info/
+
+# ── OS / editors ──────────────────────────────────────────────────────
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# ── Claude Code local state ───────────────────────────────────────────
+.claude/settings.local.json
+.claude/worktrees/

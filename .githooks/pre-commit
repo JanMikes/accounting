@@ -1,0 +1,3 @@
+#!/bin/sh
+# Blocks commits that contain private data (deny-list built from your local data dir).
+exec uv run --quiet python tools/leak_guard.py --staged

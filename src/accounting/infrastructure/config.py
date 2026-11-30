@@ -1,0 +1,129 @@
+"""Configuration: where the private data directory lives, web server settings.
+
+Resolution order for the data directory (first hit wins) — docs/decisions/0001:
+1. explicit override (CLI ``--data-dir``)
+2. env ``ACCOUNTING_DATA_DIR``
+3. ``data_dir`` in the first existing config file:
+   env ``ACCOUNTING_CONFIG`` → ``<repo>/config.toml`` → ``~/.config/accounting/config.toml``
+4. default ``~/Documents/Fakturace``
+"""
+
+from __future__ import annotations
+
+import os
+import tomllib
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+ENV_DATA_DIR = "ACCOUNTING_DATA_DIR"
+ENV_CONFIG = "ACCOUNTING_CONFIG"
+DEFAULT_DATA_DIR = Path("~/Documents/Fakturace")
+USER_CONFIG = Path("~/.config/accounting/config.toml")
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+
+
+@dataclass(frozen=True, slots=True)
+class DataLayout:
+    """Files inside the data directory. The only place that knows these paths."""
+
+    root: Path
+
+    @property
+    def data_dir(self) -> Path:
+        return self.root / "data"
+
+    @property
+    def supplier_file(self) -> Path:
+        return self.data_dir / "supplier.json"
+
+    @property
+    def clients_file(self) -> Path:
+        return self.data_dir / "clients.json"
+
+    @property
+    def invoices_file(self) -> Path:
+        return self.data_dir / "invoices.json"
+
+    @property
+    def backups_dir(self) -> Path:
+        return self.data_dir / ".backups"
+
+    @property
+    def lock_file(self) -> Path:
+        return self.data_dir / ".lock"
+
+    @property
+    def issued_invoices_dir(self) -> Path:
+        return self.root / "vystavene-faktury"
+
+    @property
+    def templates_dir(self) -> Path:
+        """Optional per-user template overrides (e.g. invoice.html)."""
+        return self.root / "templates"
+
+    @property
+    def archive_dir(self) -> Path:
+        return self.root / "archive"
+
+    def invoice_pdf(self, number: str) -> Path:
+        return self.issued_invoices_dir / f"Vydaná faktura - {number}.pdf"
+
+
+@dataclass(frozen=True, slots=True)
+class Settings:
+    data_dir: Path
+    data_dir_source: str  # human-readable: where the value came from
+    config_file: Path | None
+    web_host: str = "127.0.0.1"
+    web_port: int = 8765
+    currency: str = "CZK"
+
+    @property
+    def layout(self) -> DataLayout:
+        return DataLayout(self.data_dir)
+
+
+def default_config_candidates(env: Mapping[str, str]) -> list[Path]:
+    candidates: list[Path] = []
+    if env.get(ENV_CONFIG):
+        candidates.append(Path(env[ENV_CONFIG]).expanduser())
+    if (PROJECT_ROOT / "pyproject.toml").exists():
+        candidates.append(PROJECT_ROOT / "config.toml")
+    candidates.append(USER_CONFIG.expanduser())
+    return candidates
+
+
+def load_settings(
+    *,
+    data_dir_override: str | Path | None = None,
+    env: Mapping[str, str] | None = None,
+    config_candidates: Sequence[Path] | None = None,
+) -> Settings:
+    env = os.environ if env is None else env
+    candidates = default_config_candidates(env) if config_candidates is None else config_candidates
+    config_file = next((p for p in candidates if p.is_file()), None)
+    config: dict[str, object] = {}
+    if config_file is not None:
+        with config_file.open("rb") as handle:
+            config = tomllib.load(handle)
+
+    if data_dir_override:
+        data_dir, source = Path(data_dir_override), "--data-dir"
+    elif env.get(ENV_DATA_DIR):
+        data_dir, source = Path(env[ENV_DATA_DIR]), f"env {ENV_DATA_DIR}"
+    elif isinstance(config.get("data_dir"), str):
+        data_dir, source = Path(str(config["data_dir"])), f"config {config_file}"
+    else:
+        data_dir, source = DEFAULT_DATA_DIR, "default"
+
+    web = config.get("web") if isinstance(config.get("web"), dict) else {}
+    assert isinstance(web, dict)
+    return Settings(
+        data_dir=data_dir.expanduser().resolve(),
+        data_dir_source=source,
+        config_file=config_file,
+        web_host=str(web.get("host", "127.0.0.1")),
+        web_port=int(web.get("port", 8765)),
+        currency=str(config.get("currency", "CZK")),
+    )

@@ -1,0 +1,64 @@
+"""The leak guard must catch private values from the data dir — tested with fictional data."""
+
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+from types import ModuleType
+
+from tests.conftest import PREFERRED_ACCOUNT, seed_data_dir
+
+
+def load_guard() -> ModuleType:
+    path = Path(__file__).resolve().parents[2] / "tools" / "leak_guard.py"
+    spec = importlib.util.spec_from_file_location("leak_guard", path)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["leak_guard"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+guard = load_guard()
+
+
+def findings(tmp_path: Path, text: str, name: str = "src/x.py") -> list[str]:
+    settings = seed_data_dir(tmp_path / "books")
+    secrets = guard.load_secrets(settings.data_dir)
+    return list(guard.scan([(name, text)], secrets))
+
+
+def test_detects_private_values_in_various_spellings(tmp_path: Path) -> None:
+    for leaked in (
+        "IČ: 11111111",
+        "IBAN CZ55 0800 0000 0012 3456 7899",
+        f"account {PREFERRED_ACCOUNT}",
+        "pay to 1234567899 please",
+        "mail dodavatel@example.com",
+        "call 000 000 000",
+        "street Fiktivní 2",
+        "client Acme s.r.o.",
+        "alias PAU here",
+    ):
+        assert findings(tmp_path, leaked), leaked
+
+
+def test_findings_are_masked(tmp_path: Path) -> None:
+    (problem,) = findings(tmp_path, "x 11111111 y")
+    assert "11111111" not in problem and "11…11" in problem
+
+
+def test_clean_text_and_supplier_name_pass(tmp_path: Path) -> None:
+    assert (
+        findings(tmp_path, "Copyright Testovací Dodavatel. Česká republika, Praha, 0308, CZK") == []
+    )
+    assert findings(tmp_path, "number 111111112 is longer and not a match") == []
+
+
+def test_tracked_data_files_are_flagged(tmp_path: Path) -> None:
+    assert findings(tmp_path, "", name="vystavene-faktury/x.pdf")
+    assert findings(tmp_path, "", name="data/invoices.json")
+    assert findings(tmp_path, "", name="config.toml")
+    assert not findings(tmp_path, "", name="config.example.toml")
+    assert not findings(tmp_path, "", name="tests/fixtures/data/invoices.json")

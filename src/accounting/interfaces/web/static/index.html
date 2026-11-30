@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="cs">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fakturace</title>
+  <link rel="stylesheet" href="/app.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <h1>Fakturace</h1>
+      <div class="sub" id="supplier-name">&nbsp;</div>
+    </div>
+    <button class="btn primary" id="new-invoice-btn" type="button">+ Nová faktura</button>
+  </header>
+
+  <main>
+    <section class="filters" aria-label="Filtry">
+      <label>Klient
+        <select id="f-client"><option value="">Všichni klienti</option></select>
+      </label>
+      <label>Rok
+        <select id="f-year"><option value="">Všechny roky</option></select>
+      </label>
+      <label class="grow">Hledat
+        <input id="f-q" type="search" placeholder="číslo, klient, položka…">
+      </label>
+    </section>
+
+    <section class="tiles" id="tiles" aria-label="Souhrn"></section>
+
+    <section class="charts">
+      <figure class="card wide">
+        <figcaption><span id="month-title">Po měsících</span></figcaption>
+        <div class="legend" id="month-legend"></div>
+        <div class="chart" id="chart-months"></div>
+      </figure>
+      <figure class="card">
+        <figcaption>Po klientech</figcaption>
+        <div class="chart" id="chart-clients"></div>
+      </figure>
+      <figure class="card">
+        <figcaption>Po letech</figcaption>
+        <div class="chart" id="chart-years"></div>
+      </figure>
+    </section>
+
+    <section class="card table-card">
+      <div class="table-head">
+        <h2>Faktury</h2>
+        <span class="muted" id="table-summary"></span>
+      </div>
+      <div class="table-scroll">
+        <table id="invoices">
+          <thead>
+            <tr>
+              <th data-sort="number">Číslo</th>
+              <th data-sort="client_name">Odběratel</th>
+              <th data-sort="issue_date">Vystaveno</th>
+              <th data-sort="due_date">Splatnost</th>
+              <th data-sort="total" class="num">Částka</th>
+              <th>Položky</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="muted small" id="external-note"></p>
+    </section>
+  </main>
+
+  <div class="tooltip" id="tooltip" role="status" hidden></div>
+
+  <dialog id="new-dialog">
+    <form id="new-form" method="dialog">
+      <h2>Nová faktura</h2>
+      <label>Odběratel
+        <select name="client_id" id="n-client" required></select>
+      </label>
+      <label class="check" id="n-recurring-row" hidden>
+        <input type="checkbox" name="recurring" id="n-recurring">
+        <span>Měsíční položka: <b id="n-recurring-text"></b></span>
+      </label>
+      <fieldset>
+        <legend>Položky</legend>
+        <div id="n-items"></div>
+        <button class="btn ghost small" type="button" id="n-add-item">+ položka</button>
+      </fieldset>
+      <div class="row">
+        <label>Datum vystavení <input type="date" name="issue_date" id="n-issue"></label>
+        <label>Splatnost (dní) <input type="number" name="due_days" id="n-due" min="0" max="120"></label>
+      </div>
+      <fieldset id="n-account-row" hidden>
+        <legend>Bankovní účet <span class="muted small" id="n-account-hint"></span></legend>
+        <label class="check"><input type="radio" name="account" value="preferred"> <span id="n-acc-preferred"></span></label>
+        <label class="check"><input type="radio" name="account" value="default"> <span id="n-acc-default"></span></label>
+      </fieldset>
+      <label>Poznámka (interní) <input name="note" id="n-note"></label>
+
+      <div class="recap" id="n-recap" hidden></div>
+      <p class="error" id="n-error" hidden></p>
+
+      <div class="actions">
+        <button class="btn ghost" type="button" id="n-cancel">Zavřít</button>
+        <button class="btn" type="button" id="n-preview">Náhled</button>
+        <button class="btn primary" type="button" id="n-issue-btn" disabled>Vystavit fakturu</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

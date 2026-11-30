@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<title>Faktura {{ invoice.number }}</title>
+<style>
+  @page { size: A4; margin: 16mm 16mm 18mm 16mm; }
+  * { box-sizing: border-box; }
+
+  :root {
+    --ink: #0f172a;
+    --ink-2: #334155;
+    --muted: #64748b;
+    --line: #e2e8f0;
+    --accent: #0f172a;
+    --bg-soft: #f8fafc;
+  }
+
+  body {
+    font-family: "Helvetica Neue", "Helvetica", "Arial", sans-serif;
+    font-size: 10.5pt;
+    color: var(--ink);
+    margin: 0;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* ─────── Header ─────── */
+  .top {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    padding-bottom: 22px;
+    border-bottom: 2px solid var(--accent);
+  }
+  .brand h1 {
+    margin: 0;
+    font-size: 26pt;
+    font-weight: 800;
+    letter-spacing: -0.5px;
+    color: var(--accent);
+  }
+  .brand .tag {
+    margin-top: 4px;
+    color: var(--muted);
+    font-size: 9.5pt;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+  }
+  .invoice-id {
+    text-align: right;
+  }
+  .invoice-id .label {
+    color: var(--muted);
+    font-size: 9pt;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    margin-bottom: 4px;
+  }
+  .invoice-id .number {
+    font-size: 22pt;
+    font-weight: 700;
+    color: var(--ink);
+    letter-spacing: 0.5px;
+  }
+
+  /* ─────── Parties ─────── */
+  .parties {
+    display: flex;
+    gap: 24px;
+    margin-top: 26px;
+  }
+  .party {
+    flex: 1;
+    padding: 18px 20px;
+    background: var(--bg-soft);
+    border-radius: 8px;
+  }
+  .party .role {
+    color: var(--muted);
+    font-size: 8.5pt;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    margin-bottom: 8px;
+    font-weight: 600;
+  }
+  .party .name {
+    font-size: 12pt;
+    font-weight: 700;
+    color: var(--ink);
+    margin-bottom: 6px;
+    line-height: 1.3;
+  }
+  .party .addr {
+    color: var(--ink-2);
+    font-size: 10pt;
+    line-height: 1.55;
+  }
+  .party .meta {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--line);
+    color: var(--ink-2);
+    font-size: 9.5pt;
+    line-height: 1.6;
+  }
+  .party .meta .k { color: var(--muted); }
+
+  /* ─────── Payment row ─────── */
+  .pay-row {
+    display: flex;
+    gap: 24px;
+    margin-top: 22px;
+  }
+  .pay-card {
+    flex: 1;
+    padding: 14px 18px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+  }
+  .pay-card .label {
+    color: var(--muted);
+    font-size: 8.5pt;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    font-weight: 600;
+    margin-bottom: 8px;
+  }
+  .pay-card .line {
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 4px;
+    font-size: 10pt;
+  }
+  .pay-card .line .k { color: var(--muted); }
+  .pay-card .line .v { color: var(--ink); font-weight: 600; }
+  .pay-card .big {
+    font-size: 13pt;
+    font-weight: 700;
+    color: var(--ink);
+  }
+
+  /* ─────── Items ─────── */
+  .section-title {
+    margin: 28px 0 10px;
+    font-size: 9pt;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    color: var(--muted);
+    font-weight: 600;
+  }
+  table.items {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  table.items th {
+    text-align: left;
+    padding: 10px 8px;
+    font-size: 9pt;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    font-weight: 600;
+    border-bottom: 2px solid var(--accent);
+  }
+  table.items th.num, table.items td.num { text-align: right; }
+  table.items td {
+    padding: 14px 8px;
+    border-bottom: 1px solid var(--line);
+    color: var(--ink);
+  }
+  table.items td.title { font-weight: 600; }
+  table.items tr:last-child td { border-bottom: none; }
+
+  /* ─────── Total + QR ─────── */
+  .total-block {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    margin-top: 22px;
+    gap: 24px;
+  }
+  .qr-wrap {
+    text-align: left;
+  }
+  .qr {
+    width: 130px;
+    height: 130px;
+    display: block;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 6px;
+    background: #fff;
+  }
+  .qr-label {
+    margin-top: 6px;
+    font-size: 8.5pt;
+    color: var(--muted);
+    letter-spacing: 1px;
+    text-transform: uppercase;
+  }
+  .total-box {
+    text-align: right;
+    padding: 18px 26px;
+    background: var(--accent);
+    color: #fff;
+    border-radius: 10px;
+    min-width: 250px;
+  }
+  .total-box .lbl {
+    font-size: 9pt;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    opacity: 0.75;
+    margin-bottom: 4px;
+  }
+  .total-box .amount {
+    font-size: 22pt;
+    font-weight: 800;
+    letter-spacing: -0.5px;
+    line-height: 1;
+  }
+  .total-box .amount .ccy {
+    font-size: 13pt;
+    font-weight: 600;
+    margin-left: 4px;
+    opacity: 0.85;
+  }
+
+  /* ─────── Footer ─────── */
+  .footer {
+    position: fixed;
+    bottom: 6mm; left: 16mm; right: 16mm;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-top: 1px solid var(--line);
+    padding-top: 8px;
+    font-size: 8.5pt;
+    color: var(--muted);
+  }
+  .footer .web { color: var(--ink); font-weight: 600; }
+</style>
+</head>
+<body>
+{#
+  Invoice PDF template (WeasyPrint). Visual design carried over 1:1 from the original prototype.
+  Variables come from accounting.infrastructure.pdf.renderer.InvoiceView.
+  RULE: every date shown is derived from the invoice record — never from "today"
+  (the footer shows the ISSUE date; covered by tests/integration/test_pdf_renderer.py).
+#}
+
+<!-- ─────── Header ─────── -->
+<div class="top">
+  <div class="brand">
+    <h1>Faktura</h1>
+    <div class="tag">Daňový doklad</div>
+  </div>
+  <div class="invoice-id">
+    <div class="label">Číslo</div>
+    <div class="number">{{ invoice.number }}</div>
+  </div>
+</div>
+
+<!-- ─────── Parties ─────── -->
+<div class="parties">
+  <div class="party">
+    <div class="role">Dodavatel</div>
+    <div class="name">{{ supplier.name }}</div>
+    <div class="addr">
+      {{ supplier.address.street }}<br>
+      {{ supplier.address.postal_code }} {{ supplier.address.city }}<br>
+      {{ supplier.address.country }}
+    </div>
+    <div class="meta">
+      {% if supplier.company_id %}<div><span class="k">IČ:</span> {{ supplier.company_id }}</div>{% endif %}
+      {% if supplier.vat_id %}
+      <div><span class="k">DIČ:</span> {{ supplier.vat_id }}</div>
+      {% else %}
+      <div>Nejsem plátce DPH</div>
+      {% endif %}
+      {% if supplier.email %}<div><span class="k">E-mail:</span> {{ supplier.email }}</div>{% endif %}
+      {% if supplier.phone %}<div><span class="k">Tel.:</span> {{ supplier.phone }}</div>{% endif %}
+    </div>
+  </div>
+
+  <div class="party">
+    <div class="role">Odběratel</div>
+    <div class="name">{{ client.name }}</div>
+    <div class="addr">
+      {{ client.address.street }}<br>
+      {{ client.address.postal_code }} {{ client.address.city }}<br>
+      {{ client.address.country }}
+    </div>
+    <div class="meta">
+      {% if client.company_id %}<div><span class="k">IČ:</span> {{ client.company_id }}</div>{% endif %}
+      {% if client.vat_id %}<div><span class="k">DIČ:</span> {{ client.vat_id }}</div>{% endif %}
+    </div>
+  </div>
+</div>
+
+<!-- ─────── Payment row ─────── -->
+<div class="pay-row">
+  <div class="pay-card">
+    <div class="label">Platba</div>
+    <div class="line"><span class="k">Způsob</span> <span class="v">{{ invoice.payment_method }}</span></div>
+    <div class="line"><span class="k">Účet</span> <span class="v">{{ invoice.bank_account.number }}</span></div>
+  </div>
+  <div class="pay-card">
+    <div class="label">Symboly</div>
+    <div class="line"><span class="k">Variabilní</span> <span class="v">{{ invoice.variable_symbol }}</span></div>
+    <div class="line"><span class="k">Konstantní</span> <span class="v">{{ invoice.constant_symbol or "" }}</span></div>
+  </div>
+  <div class="pay-card">
+    <div class="label">Datum</div>
+    <div class="line"><span class="k">Vystavení</span> <span class="v" data-field="issue-date">{{ invoice.issue_date_cz }}</span></div>
+    <div class="line"><span class="k">Splatnost</span> <span class="v">{{ invoice.due_date_cz }}</span></div>
+  </div>
+</div>
+
+<!-- ─────── Items ─────── -->
+<div class="section-title">Položky</div>
+<table class="items">
+  <thead>
+    <tr>
+      <th>Označení</th>
+      <th class="num">Počet</th>
+      <th class="num">Cena za m.j.</th>
+      <th class="num">Celkem</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for item in invoice.items %}
+    <tr>
+      <td class="title">{{ item.description }}</td>
+      <td class="num">{{ item.quantity }}</td>
+      <td class="num">{{ item.unit_price }} {{ invoice.currency_symbol }}</td>
+      <td class="num">{{ item.total }} {{ invoice.currency_symbol }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+<!-- ─────── Total + QR ─────── -->
+<div class="total-block">
+  <div class="qr-wrap">
+    {% if qr_data_uri %}
+    <img class="qr" src="{{ qr_data_uri }}" alt="QR Platba">
+    <div class="qr-label">QR Platba+F</div>
+    {% endif %}
+  </div>
+  <div class="total-box">
+    <div class="lbl">Celkem k úhradě</div>
+    <div class="amount">{{ invoice.total }}<span class="ccy">{{ invoice.currency_symbol }}</span></div>
+  </div>
+</div>
+
+<div class="footer">
+  <div>
+    {{ supplier.name }}{% if supplier.company_id %} · IČ {{ supplier.company_id }}{% endif %}
+    {% if supplier.web %} · <span class="web">{{ supplier.web }}</span>{% endif %}
+  </div>
+  <div>Vystaveno <span data-field="footer-issue-date">{{ invoice.issue_date_cz }}</span></div>
+</div>
+
+</body>
+</html>

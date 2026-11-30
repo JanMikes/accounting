@@ -1,0 +1,12 @@
+# Copy to config.toml (git-ignored) or ~/.config/accounting/config.toml and adjust.
+# The data directory holds ALL private data (supplier, clients, invoices, PDFs) and must
+# live outside this repository. Env var ACCOUNTING_DATA_DIR overrides this value.
+
+data_dir = "~/Documents/Fakturace"
+
+# Currency that overview statistics are computed in.
+currency = "CZK"
+
+[web]
+host = "127.0.0.1"   # keep it local — the UI has no authentication
+port = 8765
