@@ -5,23 +5,24 @@ maintained autonomously by Claude Code. Read this file fully before changing any
 
 ## ⛔ Rule zero: this repository is PUBLIC
 
-Private data lives only in the data directory (default `~/Documents/Fakturace`, see
-`accounting config`). It must never reach git: not in code, tests, docs, commit messages,
-examples or PR text.
+Private data lives only in the data root (default `~/Documents/Fakturace`, see
+`accounting config`), one book per issuer profile in `profiles/<slug>/`. It must never reach
+git: not in code, tests, docs, commit messages, examples or PR text.
 
-- **Never** copy real values from the data dir (names of clients, IČ/DIČ, addresses, e-mails,
-  phones, bank accounts/IBANs, amounts, invoice contents) into the repo. When debugging with real
-  data, put the findings in chat, not in files.
+- **Never** copy real values from the data dir (names of clients and issuers, real profile
+  names, IČ/DIČ, addresses, e-mails, phones, bank accounts/IBANs, amounts, invoice contents)
+  into the repo. When debugging with real data, put the findings in chat, not in files.
 - Tests and docs use **fictional** data only: `tests/conftest.py` has the canonical fixtures
-  (`Testovací Dodavatel`, IČ `00000000`, accounts `19-2000145399/0800` and `1234567899/0800`).
+  (`Testovací Dodavatel`, IČ `00000000`, accounts `19-2000145399/0800` and `1234567899/0800`;
+  profiles `jana` and `petr`, second issuer `Petr Druhý`).
 - Client-specific business rules are **data** (client fields such as `recurring`,
   `preferred_bank_account`, `confirm_bank_account`), never code with a client's name in it.
 - Commits use the GitHub noreply e-mail (repo-local `git config user.email`). Never change it.
 - Git hooks run `tools/leak_guard.py` (pre-commit: staged, pre-push: full history). Never bypass
   them with `--no-verify`. If the guard blocks, remove the value, don't weaken the guard.
-- Tests must never touch the real data dir (an autouse fixture redirects it). Never run
-  `invoices new/amend/regenerate` against the real data dir to "check something"; use
-  `invoices render <n> -o /tmp/x.pdf` or `--dry-run`.
+- Tests must never touch the real data dir (an autouse fixture redirects it and clears
+  `ACCOUNTING_PROFILE`). Never run `invoices new/amend/regenerate` against the real data dir to
+  "check something"; use `invoices render <n> -o /tmp/x.pdf` or `--dry-run`.
 
 ## Commands
 
@@ -31,7 +32,9 @@ make check        # what must pass before every commit: lint, types, tests, leak
 make fmt          # auto-format + autofix lint
 uv run pytest -m "not pdf"   # fast tests (skip real WeasyPrint rendering)
 uv run accounting --help     # the CLI
-uv run accounting serve      # web UI on http://127.0.0.1:8765
+uv run accounting profiles list               # issuer profiles (one book each)
+uv run accounting --profile <slug> <command>  # work on one profile (or ACCOUNTING_PROFILE)
+uv run accounting serve      # web UI on http://127.0.0.1:8765 (/p/<slug>/ per profile)
 ```
 
 System dependency: WeasyPrint needs pango (`brew install pango` / apt `libpango-1.0-0`).
@@ -55,12 +58,14 @@ src/accounting/
     payments/      SPAYD (QR Platba) string
     invoicing/     Invoice, LineItem, Client, Supplier, numbering, recurring
   application/     use cases + ports (Protocols) — orchestrates domain via ports
-    invoicing/     IssueInvoice (prepare → issue), AmendInvoice, AddClient, queries
+    invoicing/     IssueInvoice (prepare → issue), AmendInvoice, AddClient, SetUpSupplier,
+                   RegisterExternalNumber, queries
     reporting/     stats (overview per year / month / client, rolling 12 months)
-  infrastructure/  adapters: JSON storage, WeasyPrint PDF, ARES, config, clock, legacy import
+  infrastructure/  adapters: JSON storage, WeasyPrint PDF, ARES, config, clock, legacy import,
+                   profiles (Workspace/Profile/resolution), root→profile migration
   interfaces/      CLI (typer) and web (stdlib http.server + vanilla JS), views.py = JSON shapes
   localization/    Czech formatting (numbers, dates, months) — leaf module
-  bootstrap.py     composition root: the only place wiring adapters into use cases
+  bootstrap.py     composition root: Container per profile, Books (all profiles, for the web)
 ```
 
 Dependency rule (enforced by `tests/unit/test_architecture.py` and ruff TID251):
@@ -72,12 +77,17 @@ domain → nothing; application → domain; infrastructure → application/domai
 - Money is `Decimal` everywhere, stored as strings (`"1234.50"`); never float.
 - Domain objects are frozen dataclasses; changes produce new objects (`dataclasses.replace`).
 - Use cases that write show a recap first: `prepare()` (no side effects) then `issue()`/`apply()`.
-- Interfaces never build repositories; they get a `Container` from `bootstrap.build_container`.
+- Interfaces never build repositories; they get a `Container` for ONE profile from
+  `bootstrap.build_container` (CLI: `context.container(ctx, write=True)` for writing commands).
+- Profiles are fully isolated (ADR 0008): never read or write another profile's files, never
+  join a user-supplied slug into a path (look it up in `Workspace.profiles()`).
+- Every writing recap and overview shows the issuer (`context.issuer_banner`).
 - Errors meant for the user are `DomainError` subclasses with a readable message.
 - Glossary Czech ↔ English: `docs/domain.md#glossary`.
 
 ## How to extend (e.g. expenses)
 
+Expenses (and every future module) live **inside a profile** (ADR 0008).
 Add a sibling module per layer, mirroring invoicing:
 `domain/expenses/` (entities, rules) → `application/expenses/` (use cases + new ports in
 `application/ports.py`) → `infrastructure/storage/` (new JSON file + serialization, new
@@ -86,6 +96,7 @@ Reporting that spans modules goes to `application/reporting/`. Write an ADR firs
 
 ## Workflow for issuing invoices (operational, when the user asks)
 
-Use the CLI with `--dry-run` first, show the recap to the user, wait for explicit OK, then repeat
-the same command with `--yes`. Clients with `confirm_bank_account` need `--account preferred|default`
-— ask the user which. See `integrations/claude-skill/SKILL.md` for the full workflow.
+With more than one profile, ask whom the invoice is for and pass `--profile <slug>` on every
+command. Use the CLI with `--dry-run` first, show the recap (it names the issuer) to the user,
+wait for explicit OK, then repeat the same command with `--yes`. Clients with
+`confirm_bank_account` need `--account preferred|default` — ask the user which. See `integrations/claude-skill/SKILL.md` for the full workflow.

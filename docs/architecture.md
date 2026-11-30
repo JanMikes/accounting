@@ -27,11 +27,21 @@ composition root.
 |---|---|---|---|
 | `domain` | `domain`, `localization` | `Invoice`, `LineItem`, `Client`, `Supplier`, `InvoiceNumber`, `BankAccount`, SPAYD, periods, money | `tests/unit` |
 | `application` | + `application` | `IssueInvoice`, `AmendInvoice`, `RegenerateInvoicePdf`, `AddClient`, `filter_invoices`, `build_overview`, ports | `tests/unit`, `tests/integration` |
-| `infrastructure` | + `application` | `Json*Repository`, `FileDocumentStore`, `WeasyPrintInvoiceRenderer`, `AresRegistry`, `load_settings`, legacy import | `tests/integration` |
+| `infrastructure` | + `application` | `Json*Repository`, `FileDocumentStore`, `WeasyPrintInvoiceRenderer`, `AresRegistry`, `load_settings`, `Workspace`/`Profile` (profiles), root→profile migration, legacy import | `tests/integration` |
 | `interfaces` | everything | `cli/` (typer app), `web/` (server, API handlers, static UI), `views.py` (JSON shapes) | `tests/integration` |
 
 The rule is enforced by `tests/unit/test_architecture.py` (AST scan of imports) and by ruff's
 `TID251` banned-API check.
+
+## Profiles (ADR 0008)
+
+A data root holds one book per issuer profile (`profiles/<slug>/`). `infrastructure/profiles.py`
+discovers profiles (`Workspace`) and resolves which one a command uses. `bootstrap.build_container`
+takes **one** profile and wires repositories to its `DataLayout`, so a container can never see
+another issuer's files. `bootstrap.Books` builds containers per profile on demand for the web
+server, which serves every profile under `/p/<slug>/`. The CLI resolves the profile in
+`interfaces/cli/context.py`; `container(ctx, write=True)` refuses an implicit config default when
+several profiles exist.
 
 ## Key flows
 
@@ -43,21 +53,24 @@ The rule is enforced by `tests/unit/test_architecture.py` (AST scan of imports) 
 3. `issue(draft)` — renders the PDF *first*, then appends the record (repository refuses a used
    number), then writes the PDF. A rendering failure leaves nothing behind.
 
-**Storage** (`infrastructure/storage/`) — three JSON files in the data dir, read fresh on every
+**Storage** (`infrastructure/storage/`) — three JSON files in the profile's book, read fresh on every
 call, written read-modify-write under an `flock`, atomically (temp file + `os.replace`), with
 30 rolling backups per file in `data/.backups/`. Format: `docs/data-format.md`.
 
 **PDF** (`infrastructure/pdf/`) — `InvoiceView` pre-formats everything (Czech numbers/dates),
 Jinja2 renders `templates/invoice.html`, WeasyPrint makes the PDF; the QR code is a PNG data URI
-of the SPAYD string. A file at `<data_dir>/templates/invoice.html` overrides the packaged template.
+of the SPAYD string. A file at `<book>/templates/invoice.html` overrides the packaged template (per profile).
 
 **Web** (`interfaces/web/`) — stdlib `ThreadingHTTPServer`; `api.py` is pure request→response
-functions; `server.py` does transport and security (127.0.0.1, Host check, same-Origin + JSON for
-POST, CSP, PDFs served by invoice number only). Frontend is one HTML + one JS + one CSS file,
+functions for one profile's container; `server.py` does routing by `/p/<slug>/`, transport and
+security (127.0.0.1, Host check, same-Origin + JSON for POST, CSP, slugs looked up never joined
+into paths, PDFs served by invoice number only within the profile). Frontend is one HTML + one JS + one CSS file,
 no build step; charts are inline SVG.
 
 ## Adding a module (e.g. expenses)
 
-Mirror invoicing in each layer, add its ports to `application/ports.py`, its files to
-`DataLayout`, wire it in `bootstrap.Container`, expose it in `interfaces/`. Cross-module
+A module lives **inside a profile**. Mirror invoicing in each layer, add its ports to
+`application/ports.py`, its files to `DataLayout` (per book), wire it in `bootstrap.Container`,
+expose it in `interfaces/` (CLI commands get the profile via `container(ctx, write=…)`, web routes
+sit under `/p/<slug>/api/`). Cross-module
 reports belong in `application/reporting/`. Record the design in an ADR first.

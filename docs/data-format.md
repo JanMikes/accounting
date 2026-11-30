@@ -1,9 +1,25 @@
 # Data directory format (schema v1)
 
-The data directory is private and lives outside the repo (default `~/Documents/Fakturace`).
+The data root is private and lives outside the repo (default `~/Documents/Fakturace`). It holds
+one **book per issuer profile** (ADR 0008):
 
 ```
-<data_dir>/
+<data_root>/
+├── profiles/
+│   ├── jana/                # one complete, independent book (layout below)
+│   └── petr/
+└── backups/                 # e.g. root-before-profiles-<timestamp>.tar.gz (from migrate-root)
+```
+
+Profile names (slugs) are 1–32 characters `[a-z0-9-]`. Folders with other names (dot-folders,
+`.<slug>.migrating` staging) are ignored. A root that still has `data/supplier.json` directly in
+it is the old single-book layout, served as the reserved profile `root` until
+`accounting profiles migrate-root <slug>` moves it.
+
+## One book (`profiles/<slug>/`)
+
+```
+<book>/
 ├── data/
 │   ├── supplier.json        # the issuing business
 │   ├── clients.json         # clients (odběratelé)
@@ -99,6 +115,9 @@ the items, `variable_symbol` must equal `number`).
   "external_numbers": [{"number": "20260002", "note": "Vystaveno mimo systém."}]
 }
 ```
+
+Numbering, external numbers and statistics are per book: two profiles may both have an invoice
+`20260001`.
 
 `origin`: `app` (issued here), `prototype` (migrated from the earlier prototype), `idoklad`
 (issued in iDoklad, migrated). Changing this format requires bumping `SCHEMA_VERSION` in

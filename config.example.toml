@@ -1,8 +1,13 @@
 # Copy to config.toml (git-ignored) or ~/.config/accounting/config.toml and adjust.
-# The data directory holds ALL private data (supplier, clients, invoices, PDFs) and must
-# live outside this repository. Env var ACCOUNTING_DATA_DIR overrides this value.
+# The data root holds ALL private data — one book per issuer profile in profiles/<name>/
+# (supplier, clients, invoices, PDFs) — and must live outside this repository.
+# Env var ACCOUNTING_DATA_DIR overrides this value.
 
 data_dir = "~/Documents/Fakturace"
+
+# Profile for READ-ONLY commands when neither --profile nor ACCOUNTING_PROFILE is given.
+# With several profiles, commands that write always need --profile (or the env var).
+# default_profile = "jana"
 
 # Currency that overview statistics are computed in.
 currency = "CZK"
