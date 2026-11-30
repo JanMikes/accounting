@@ -156,7 +156,7 @@ def test_profiles_list_show_create(root: Path) -> None:
 
 def test_init_per_profile(root: Path) -> None:
     run("profiles", "create", "nova")
-    base = ["-p", "nova", "init", "--ic", "27074358", "--name", "Nová Fiktivní",
+    base = ["-p", "nova", "init", "--ic", "44444444", "--name", "Nová Fiktivní",
             "--street", "Nová 1", "--postal-code", "110 00", "--city", "Praha",
             "--account", SUPPLIER_ACCOUNT, "--no-lookup"]  # fmt: skip
     code, out = run(*base, "--dry-run")
@@ -203,14 +203,14 @@ class FakeRegistry:
             company_id=company_id,
             name="Registrovaná Osoba",
             address=Address("Rejstříková 5", "120 00", "Praha"),
-            vat_id="CZ27074358",
+            vat_id="CZ44444444",
         )
 
 
 def test_set_up_supplier_prefills_from_registry(tmp_path: Path) -> None:
     profile = Workspace(tmp_path).create("nova")
     use_case = SetUpSupplier(JsonSupplierRepository(profile.layout), FakeRegistry())
-    draft = use_case.prepare(SetUpSupplierCommand(account=SUPPLIER_ACCOUNT, company_id="27074358"))
+    draft = use_case.prepare(SetUpSupplierCommand(account=SUPPLIER_ACCOUNT, company_id="44444444"))
     assert draft.supplier.name == "Registrovaná Osoba"
     assert draft.supplier.address.street == "Rejstříková 5"
     assert draft.supplier.vat_id is None and not draft.supplier.vat_payer

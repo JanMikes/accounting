@@ -75,7 +75,7 @@ def test_reads_every_profile_and_the_old_root(tmp_path: Path) -> None:
     seed_legacy_root(root)
     seed_profile(root, "jana")
     seed_profile(root, "petr", other_supplier())
-    for leaked in ("IČ 27074358", "Jiná 9", "petr@example.com", "client Acme s.r.o."):
+    for leaked in ("IČ 44444444", "Jiná 9", "petr@example.com", "client Acme s.r.o."):
         assert profile_findings(root, leaked), leaked
 
 
