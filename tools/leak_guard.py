@@ -112,6 +112,17 @@ def _is_public(value: Any, public_names: Iterable[str]) -> bool:
     return False
 
 
+def _add_platform_account(out: dict[str, Secret], account_id: Any) -> None:
+    """Stripe embeds the account's last 10 characters inside every object id (report runs,
+    files, keys) — so the tail is matched as a substring, not as a whole word."""
+    if not isinstance(account_id, str) or len(account_id) < 12:
+        return
+    tail = account_id[-10:]
+    out.setdefault(
+        f"platform:{tail}", Secret("platform.account", account_id, re.compile(re.escape(tail)))
+    )
+
+
 def _party(out: dict[str, Secret], prefix: str, d: dict[str, Any], include_name: bool) -> None:
     if include_name:
         _add(out, f"{prefix}.name", d.get("name") or d.get("nazev"))
@@ -167,6 +178,10 @@ def load_secrets(data_root: Path, public_names: Iterable[str] = ()) -> list[Secr
             _add(found, "invoice.account", account.get("number"))
             _add(found, "invoice.iban", account.get("iban"))
             _add(found, "invoice.source_url", invoice.get("source_url"))
+        for account in doc.get("accounts", []):  # platform_income.json (Stripe, ADR 0009)
+            _add_platform_account(found, account.get("account_id"))
+        for month in doc.get("months", []):
+            _add_platform_account(found, month.get("account_id"))
     profiles_dir = data_root / "profiles"
     if profiles_dir.is_dir():
         for entry in profiles_dir.iterdir():

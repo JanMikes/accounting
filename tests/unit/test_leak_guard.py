@@ -120,3 +120,17 @@ def test_identity_check_exempts_only_the_listed_commits() -> None:
 
 def test_accepted_identity_commits_are_full_shas() -> None:
     assert all(len(sha) == 40 for sha in guard.ACCEPTED_IDENTITY_COMMITS)
+
+
+def test_platform_account_ids_are_caught_inside_other_ids(tmp_path: Path) -> None:
+    import json
+
+    root = tmp_path / "books"
+    profile = seed_profile(root, "jana")
+    profile.layout.platform_income_file.write_text(
+        json.dumps({"schema_version": 1, "accounts": [{"platform": "stripe",
+                    "account_id": "acct_9ZZTESTFAKE7654321"}], "months": []})
+    )  # fmt: skip
+    assert profile_findings(root, "acct_9ZZTESTFAKE7654321")
+    assert profile_findings(root, "run frr_1AbCdTESTFAKE7654321xyz")  # embedded in another id
+    assert not profile_findings(root, "frr_1AbCdOTHERxyzabcdefg")
