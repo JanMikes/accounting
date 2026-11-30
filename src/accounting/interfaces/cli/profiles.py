@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from datetime import datetime
 from typing import Annotated
 
 import typer
@@ -10,6 +11,7 @@ from rich.markup import escape
 from rich.table import Table
 
 from accounting.domain.errors import DomainError
+from accounting.infrastructure.profile_migration import execute, plan_root_migration
 from accounting.infrastructure.profiles import Profile
 from accounting.infrastructure.storage.json_repositories import (
     JsonInvoiceRepository,
@@ -107,6 +109,48 @@ def create(ctx: typer.Context, slug: str) -> None:
     console.print(
         f"Next: accounting --profile {profile.slug} init --ic <IČ> --account <účet> --dry-run"
     )
+
+
+@app.command("migrate-root")
+def migrate_root(
+    ctx: typer.Context,
+    slug: str,
+    yes: Annotated[
+        bool, typer.Option("--yes", help="Really migrate (default: dry run, nothing written).")
+    ] = False,
+) -> None:
+    """Move the old single-book data root into profiles/<slug>/ (dry run unless --yes)."""
+    st = state(ctx)
+    with domain_errors():
+        plan = plan_root_migration(st.workspace, slug, datetime.now().strftime("%Y%m%dT%H%M%S"))
+        issuer = _issuer(Profile("root", plan.data_root, legacy=True))
+        console.rule("Migrate data root → profile")
+        console.print(f"[bold]Issuer[/]       {escape(issuer or '?')}")
+        console.print(f"from         {plan.data_root}")
+        console.print(f"to           {plan.target}")
+        for entry, count in plan.count_by_entry().items():
+            console.print(f"  {entry + '/':<20} {count} files")
+        console.print(f"  total                {len(plan.files)} files, {plan.total_bytes} bytes")
+        if plan.left_in_place:
+            console.print(f"left as is   {', '.join(plan.left_in_place)}")
+        console.print(f"backup       {plan.backup}")
+        console.print(
+            "steps        lock → backup + verify → copy to staging → SHA-256 verify → "
+            "rename → verify → delete originals (supplier.json first)"
+        )
+        console.rule()
+        if not yes:
+            console.print(
+                "[dim]Dry run — nothing written. Stop `accounting serve` first, then re-run with --yes.[/]"
+            )
+            return
+        report = execute(plan)
+    console.print(
+        f"[green]Migrated[/] {report.files} files ({report.total_bytes} bytes) → {report.target}"
+    )
+    console.print(f"Backup: {report.backup}")
+    if st.settings.default_profile is None:
+        console.print(f'Tip: set default_profile = "{slug}" in your config for read-only commands.')
 
 
 __all__ = ["app"]
