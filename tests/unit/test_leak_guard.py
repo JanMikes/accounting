@@ -104,3 +104,19 @@ def test_profile_names_are_private_unless_part_of_the_identity(tmp_path: Path) -
 def test_public_identity_names_come_from_git() -> None:
     names = guard.public_identity_names()
     assert names and all(n.strip() for n in names)
+
+
+def test_identity_check_exempts_only_the_listed_commits() -> None:
+    accepted = frozenset({"a" * 40})
+    ok = "1+someone@users.noreply.github.com"
+    commits = [
+        ("a" * 40, ok, "owner@example.com"),  # listed: accepted
+        ("b" * 40, ok, ok),  # fine
+        ("c" * 40, "owner@example.com", ok),  # not listed: flagged
+    ]
+    (problem,) = guard.identity_problems(commits, accepted)
+    assert problem.startswith("commit cccccccccc") and "owner@example.com" not in problem
+
+
+def test_accepted_identity_commits_are_full_shas() -> None:
+    assert all(len(sha) == 40 for sha in guard.ACCEPTED_IDENTITY_COMMITS)

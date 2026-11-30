@@ -18,6 +18,8 @@ git: not in code, tests, docs, commit messages, examples or PR text.
 - Client-specific business rules are **data** (client fields such as `recurring`,
   `preferred_bank_account`, `confirm_bank_account`), never code with a client's name in it.
 - Commits use the GitHub noreply e-mail (repo-local `git config user.email`). Never change it.
+  Never merge with GitHub's web merge buttons (they stamp the account's real e-mail as
+  committer); merge locally and push. `tools/leak_guard.py` lists the few accepted exceptions.
 - Git hooks run `tools/leak_guard.py` (pre-commit: staged, pre-push: full history). Never bypass
   them with `--no-verify`. If the guard blocks, remove the value, don't weaken the guard.
 - Tests must never touch the real data dir (an autouse fixture redirects it and clears

@@ -237,15 +237,43 @@ def scan(sources: Iterable[tuple[str, str]], secrets: list[Secret]) -> list[str]
     return problems
 
 
+# Commits already public whose committer e-mail is not a noreply address: GitHub's web
+# rebase-merge of PR #1 (2026-11-30) stamped the merging account's e-mail as committer. The owner
+# accepted it; rewriting public history was not worth it. Only these exact commits are exempt —
+# every other commit must still use noreply identities. Never extend this list to silence a
+# new finding: fix the commit instead (merge locally, never with GitHub's merge buttons).
+ACCEPTED_IDENTITY_COMMITS = frozenset(
+    {
+        "998878e53a14b3bede1aea9baa967421d5baa642",
+        "feff6e2f9cc04f21d039c6b10fa60eb5dea0accc",
+        "be6f87128916380a41b0fde6f8e0eb4bd7574a7e",
+        "3758f2e7cae2d9fb99324dc467b9049aeeb082a1",
+        "130aceeb9e538128aa17a6e33bcdc83f9d7c5f6d",
+    }
+)
+
+
+def identity_problems(
+    commits: Iterable[tuple[str, str, str]], accepted: frozenset[str] = ACCEPTED_IDENTITY_COMMITS
+) -> list[str]:
+    """(sha, author e-mail, committer e-mail) → findings for non-noreply identities."""
+    problems = set()
+    for sha, *emails in commits:
+        if sha in accepted:
+            continue
+        for email in emails:
+            if email and not NOREPLY.search(email):
+                problems.add(
+                    f"commit {sha[:10]} identity uses a non-noreply e-mail ({_mask(email)}); "
+                    "set `git config user.email <id>+<login>@users.noreply.github.com`"
+                )
+    return sorted(problems)
+
+
 def check_identities() -> list[str]:
-    problems = []
-    for line in set(_git("log", "--all", "--format=%ae%n%ce").split()):
-        if line and not NOREPLY.search(line):
-            problems.append(
-                f"commit identity uses a non-noreply e-mail ({_mask(line)}); "
-                "set `git config user.email <id>+<login>@users.noreply.github.com`"
-            )
-    return problems
+    rows = _git("log", "--all", "--format=%H %ae %ce").splitlines()
+    commits = [[*r.split(" "), "", ""][:3] for r in rows if r.strip()]
+    return identity_problems((c[0], c[1], c[2]) for c in commits)
 
 
 def main(argv: list[str] | None = None) -> int:
