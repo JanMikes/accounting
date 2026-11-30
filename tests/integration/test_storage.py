@@ -115,3 +115,17 @@ def test_external_numbers_are_read(container: Container) -> None:
     assert str(ext.number) == "20260009"
     with pytest.raises(ValidationError, match="already used"):
         container.invoices.add(invoice("20260009"))
+
+
+def test_external_number_can_become_a_full_invoice(container: Container) -> None:
+    from accounting.domain.invoicing.invoice import ExternalNumber
+    from accounting.domain.invoicing.numbering import InvoiceNumber
+
+    container.invoices.add_external(ExternalNumber(InvoiceNumber.parse("20260004"), "elsewhere"))
+    with pytest.raises(ValidationError, match="not an external number"):
+        container.invoices.replace_external(invoice("20260005", issue=date(2026, 3, 10)))
+    container.invoices.replace_external(invoice("20260004", issue=date(2026, 3, 10)))
+    assert [str(i.number) for i in container.invoices.all()] == ["20260004"]
+    assert container.invoices.external_numbers() == []
+    with pytest.raises(ValidationError, match="not an external number"):
+        container.invoices.replace_external(invoice("20260004", issue=date(2026, 3, 10)))

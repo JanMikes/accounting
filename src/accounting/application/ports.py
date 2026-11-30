@@ -50,6 +50,10 @@ class InvoiceRepository(Protocol):
         """Register a number used outside the app. Must fail if the number is already used."""
         ...
 
+    def replace_external(self, invoice: Invoice) -> None:
+        """Replace an external-number stub by the full invoice (details found later)."""
+        ...
+
 
 class InvoiceRenderer(Protocol):
     def render_html(self, invoice: Invoice) -> str: ...

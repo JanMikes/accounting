@@ -124,6 +124,23 @@ class JsonInvoiceRepository:
                     return
             raise NotFoundError(f"Invoice {invoice.number} not found")
 
+    def replace_external(self, invoice: Invoice) -> None:
+        """Turn an external number (used elsewhere, no details) into a full invoice record once
+        its details turn up (ADR 0004). Atomic: the stub disappears only together with the
+        invoice being written. Refuses if the number is not an external number."""
+        with exclusive_lock(self._layout.lock_file):
+            document = self._document()
+            stubs: list[dict[str, Any]] = document.get("external_numbers", [])
+            remaining = [e for e in stubs if e["number"] != str(invoice.number)]
+            if len(remaining) == len(stubs):
+                raise ValidationError(f"{invoice.number} is not an external number")
+            if any(i["number"] == str(invoice.number) for i in document["invoices"]):
+                raise ValidationError(f"Invoice number {invoice.number} is already used")
+            document["external_numbers"] = remaining
+            document["invoices"].append(ser.invoice_to_json(invoice))
+            document["invoices"].sort(key=lambda i: i["number"])
+            write_json(self._layout.invoices_file, document, self._layout.backups_dir)
+
     def add_external(self, external: ExternalNumber) -> None:
         with exclusive_lock(self._layout.lock_file):
             document = self._document()

@@ -50,6 +50,9 @@ All examples are fictional.
 - Used numbers include **external numbers** (issued outside the app without details on file).
   They block reuse but are not invoices and never appear in statistics. Register one with
   `accounting invoices external add <number> [--note …]` (recap first).
+  When the details of an external number turn up later (e.g. the original PDF), the stub is
+  replaced by a full invoice record in one atomic write (`replace_external`); the number never
+  becomes free in between.
 - You cannot issue into a year older than the newest used year.
 - Within a year, the issue date may not be earlier than the latest issued invoice's issue date
   (numbers follow dates).
