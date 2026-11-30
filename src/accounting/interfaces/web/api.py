@@ -17,7 +17,7 @@ from accounting.application.invoicing.issue_invoice import (
 )
 from accounting.application.invoicing.queries import InvoiceFilter, filter_invoices
 from accounting.application.reporting.stats import build_overview
-from accounting.bootstrap import Container
+from accounting.bootstrap import Books, Container
 from accounting.domain.errors import DomainError, NotFoundError, ValidationError
 from accounting.domain.invoicing.numbering import next_invoice_number
 from accounting.domain.invoicing.recurring import next_service_period
@@ -41,6 +41,30 @@ def _int(query: dict[str, str], key: str) -> int | None:
     return int(value)
 
 
+def _issuer(c: Container) -> str | None:
+    try:
+        return c.supplier.get().name
+    except (DomainError, OSError):
+        return None
+
+
+def profiles(books: Books) -> Response:
+    """The profile switcher: every profile under the data root (global, not per profile)."""
+    result = []
+    for profile in books.profiles():
+        c = books.container(profile.slug)
+        result.append(views.profile_json(profile, _issuer(c) if c else None))
+    return Response(200, {"profiles": result, "default": start_profile(books)})
+
+
+def start_profile(books: Books) -> str | None:
+    """Where `/` leads: config default_profile or the only profile; None when ambiguous."""
+    try:
+        return books.workspace.resolve(None, {}, books.settings.default_profile).profile.slug
+    except DomainError:
+        return None
+
+
 def meta(c: Container) -> Response:
     supplier = c.supplier.get()
     today = c.clock.today()
@@ -48,6 +72,7 @@ def meta(c: Container) -> Response:
     return Response(
         200,
         {
+            "profile": views.profile_json(c.profile, supplier.name),
             "supplier": {"name": supplier.name, "default_account": supplier.bank_account.number},
             "defaults": {
                 "due_days": supplier.defaults.due_days,
@@ -163,9 +188,18 @@ def preview_invoice(c: Container, body: dict[str, Any]) -> Response:
 
 
 def issue_invoice(c: Container, body: dict[str, Any]) -> Response:
-    """Issues only with `confirm: true` and when the previewed number still matches."""
+    """Issues only with `confirm: true`, for the profile the form was opened in, and when the
+    previewed number still matches."""
     if body.get("confirm") is not True:
         raise ValidationError("Issuing requires explicit confirmation (confirm: true)")
+    if body.get("profile") != c.profile.slug:
+        return Response(
+            409,
+            {
+                "error": f"This form belongs to profile {body.get('profile')!r}, "
+                f"not {c.profile.slug!r} — reload the page."
+            },
+        )
     try:
         draft = c.issue_invoice.prepare(_command(body))
     except AccountConfirmationRequired as exc:
@@ -183,7 +217,8 @@ def issue_invoice(c: Container, body: dict[str, Any]) -> Response:
 
 
 def handle(c: Container, method: str, path: str, query: dict[str, str], body: Any) -> Response:
-    """Route an API request. Domain errors become 4xx with a readable message."""
+    """Route an API request of one profile (the server strips ``/p/<slug>``).
+    Domain errors become 4xx with a readable message."""
     routes_get = {
         "/api/meta": lambda: meta(c),
         "/api/clients": lambda: clients(c),

@@ -14,8 +14,9 @@ from accounting.domain.errors import ValidationError
 from accounting.domain.invoicing.invoice import InvoiceOrigin
 from accounting.domain.shared.periods import YearMonth
 from accounting.infrastructure.clock import FixedClock
-from accounting.infrastructure.config import load_settings
+from accounting.infrastructure.config import DataLayout, load_settings
 from accounting.infrastructure.legacy.prototype_import import migrate, read_legacy
+from accounting.infrastructure.profiles import Profile
 from tests.conftest import (
     FIXED_NOW,
     PREFERRED_ACCOUNT,
@@ -209,8 +210,9 @@ def test_migrate_writes_new_book_copies_pdfs_and_archives(tmp_path: Path) -> Non
     source = build_legacy(tmp_path / "proto")
     before = {p: p.read_bytes() for p in source.rglob("*") if p.is_file()}
     settings = load_settings(data_dir_override=tmp_path / "books", env={}, config_candidates=[])
+    profile = Profile("jana", tmp_path / "books" / "profiles" / "jana")
 
-    report = migrate(source, settings.layout, "20261130")
+    report = migrate(source, profile.layout, "20261130")
 
     assert (report.invoices, report.external, report.clients, report.pdfs_copied) == (5, 1, 3, 4)
     assert any("20260006 has no PDF" in w for w in report.warnings)
@@ -219,7 +221,9 @@ def test_migrate_writes_new_book_copies_pdfs_and_archives(tmp_path: Path) -> Non
         p: p.read_bytes() for p in source.rglob("*") if p.is_file()
     } == before  # source untouched
 
-    container = build_container(settings, clock=FixedClock(FIXED_NOW), renderer=FakeRenderer())
+    container = build_container(
+        settings, profile, clock=FixedClock(FIXED_NOW), renderer=FakeRenderer()
+    )
     assert len(container.invoices.all()) == 5
     # the series continues after the highest used number, external one included
     from accounting.application.invoicing.issue_invoice import IssueInvoiceCommand
@@ -233,10 +237,10 @@ def test_migrate_writes_new_book_copies_pdfs_and_archives(tmp_path: Path) -> Non
 
 def test_migrate_refuses_to_overwrite(tmp_path: Path) -> None:
     source = build_legacy(tmp_path / "proto")
-    settings = load_settings(data_dir_override=tmp_path / "books", env={}, config_candidates=[])
-    migrate(source, settings.layout, "x")
+    layout = DataLayout(tmp_path / "books")
+    migrate(source, layout, "x")
     with pytest.raises(ValidationError, match="already initialised"):
-        migrate(source, settings.layout, "y")
+        migrate(source, layout, "y")
 
 
 def test_inconsistent_legacy_total_is_rejected(tmp_path: Path) -> None:

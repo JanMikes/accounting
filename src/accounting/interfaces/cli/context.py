@@ -1,44 +1,127 @@
-"""Shared CLI plumbing: container access, error handling, JSON output, client lookup."""
+"""Shared CLI plumbing: profile resolution, container access, error handling, JSON output,
+client lookup."""
 
 from __future__ import annotations
 
 import json
+import os
 import sys
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any, NoReturn
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 
-from accounting.bootstrap import Container, build_container
+from accounting.bootstrap import Books, Container, build_container
 from accounting.domain.errors import DomainError, NotFoundError
 from accounting.domain.invoicing.client import Client
-from accounting.infrastructure.config import load_settings
+from accounting.infrastructure.config import ENV_PROFILE, Settings, load_settings
+from accounting.infrastructure.profiles import (
+    SOURCE_CONFIG,
+    Profile,
+    ResolvedProfile,
+    Workspace,
+)
 
 console = Console(highlight=False)
 err_console = Console(stderr=True, highlight=False)
 
-_container_factory: Callable[[str | None], Container] | None = None
+SettingsLoader = Callable[[str | None], Settings]
+ContainerBuilder = Callable[[Settings, Profile], Container]
 
 
-def set_container_factory(factory: Callable[[str | None], Container] | None) -> None:
-    """Tests inject a container (temp data dir, fixed clock) through this hook."""
-    global _container_factory
-    _container_factory = factory
+@dataclass
+class _Hooks:
+    load_settings: SettingsLoader | None = None
+    build_container: ContainerBuilder | None = None
 
 
-def container(ctx: typer.Context) -> Container:
+_hooks = _Hooks()
+
+
+def set_test_hooks(
+    settings_loader: SettingsLoader | None = None,
+    container_builder: ContainerBuilder | None = None,
+) -> None:
+    """Tests inject settings (temp data root) and a container builder (fake renderer, fixed
+    clock). Profile resolution itself always runs for real."""
+    _hooks.load_settings = settings_loader
+    _hooks.build_container = container_builder
+
+
+@dataclass
+class CliState:
+    settings: Settings
+    workspace: Workspace
+    resolved: ResolvedProfile | None = None
+    container: Container | None = None
+
+
+def state(ctx: typer.Context) -> CliState:
     root = ctx.find_root()
     if root.obj is None:
         data_dir = root.params.get("data_dir")
-        if _container_factory is not None:
-            root.obj = _container_factory(data_dir)
-        else:
-            root.obj = build_container(load_settings(data_dir_override=data_dir))
-    assert isinstance(root.obj, Container)
+        loader = _hooks.load_settings or (lambda d: load_settings(data_dir_override=d))
+        settings = loader(data_dir)
+        root.obj = CliState(settings=settings, workspace=Workspace(settings.data_root))
+    assert isinstance(root.obj, CliState)
     return root.obj
+
+
+def resolved_profile(ctx: typer.Context) -> ResolvedProfile:
+    st = state(ctx)
+    if st.resolved is None:
+        flag = ctx.find_root().params.get("profile")
+        with domain_errors():
+            st.resolved = st.workspace.resolve(flag, os.environ, st.settings.default_profile)
+    return st.resolved
+
+
+def container(ctx: typer.Context, *, write: bool = False) -> Container:
+    """The container of the resolved profile. Commands that write pass ``write=True``: with
+    several profiles they refuse a profile that only came from ``default_profile`` in the
+    config — the issuer must be named for this very invocation (docs/decisions/0008)."""
+    st = state(ctx)
+    resolved = resolved_profile(ctx)
+    if write and resolved.source == SOURCE_CONFIG and len(st.workspace.profiles()) > 1:
+        fail(
+            "Several profiles exist and this command writes data: name the issuer explicitly "
+            f"with --profile <name> (or env {ENV_PROFILE}). The config's default_profile only "
+            "applies to read-only commands."
+        )
+    if st.container is None:
+        builder = _hooks.build_container or (lambda s, p: build_container(s, p))
+        st.container = builder(st.settings, resolved.profile)
+    return st.container
+
+
+def issuer_name(c: Container) -> str | None:
+    try:
+        return c.supplier.get().name
+    except (DomainError, OSError):
+        return None
+
+
+def issuer_banner(ctx: typer.Context) -> str:
+    """One prominent line naming the issuer — part of every recap and overview."""
+    c = container(ctx)
+    resolved = resolved_profile(ctx)
+    name = issuer_name(c)
+    shown = f"[bold reverse] {escape(name)} [/]" if name else "[yellow](no supplier yet)[/]"
+    return f"[bold]Issuer[/]       {shown}  [dim]profile {resolved.profile.slug} · {resolved.source}[/]"
+
+
+def workspace(ctx: typer.Context) -> Workspace:
+    return state(ctx).workspace
+
+
+def books(ctx: typer.Context) -> Books:
+    """Containers for every profile — the web server serves them side by side."""
+    return Books(state(ctx).settings, _hooks.build_container)
 
 
 def fail(message: str, code: int = 1) -> NoReturn:

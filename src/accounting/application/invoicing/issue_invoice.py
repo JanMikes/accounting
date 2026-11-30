@@ -26,6 +26,7 @@ from accounting.domain.invoicing.client import Client
 from accounting.domain.invoicing.invoice import Invoice, LineItem
 from accounting.domain.invoicing.numbering import next_invoice_number
 from accounting.domain.invoicing.recurring import next_service_period
+from accounting.domain.invoicing.supplier import VAT_PAYER_UNSUPPORTED
 from accounting.domain.shared.bank import BankAccount
 from accounting.domain.shared.periods import YearMonth
 
@@ -95,6 +96,8 @@ class IssueInvoice:
 
     def prepare(self, command: IssueInvoiceCommand) -> InvoiceDraft:
         supplier = self._supplier.get()
+        if supplier.vat_payer:
+            raise ValidationError(VAT_PAYER_UNSUPPORTED)
         client = self._clients.get(command.client_id)
         if client is None:
             raise NotFoundError(f"Unknown client: {command.client_id}")

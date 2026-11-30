@@ -24,6 +24,8 @@ class Clock(Protocol):
 
 class SupplierRepository(Protocol):
     def get(self) -> Supplier: ...
+    def exists(self) -> bool: ...
+    def save(self, supplier: Supplier) -> None: ...
 
 
 class ClientRepository(Protocol):
@@ -42,6 +44,10 @@ class InvoiceRepository(Protocol):
 
     def replace(self, invoice: Invoice) -> None:
         """Persist an amended invoice (same number). Only the amend use case calls this."""
+        ...
+
+    def add_external(self, external: ExternalNumber) -> None:
+        """Register a number used outside the app. Must fail if the number is already used."""
         ...
 
 

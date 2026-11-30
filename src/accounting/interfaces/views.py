@@ -7,7 +7,18 @@ from typing import Any
 from accounting.application.reporting.stats import Overview
 from accounting.domain.invoicing.client import Client
 from accounting.domain.invoicing.invoice import Invoice
+from accounting.infrastructure.profiles import Profile
 from accounting.infrastructure.storage.serialization import invoice_to_json
+
+
+def profile_json(profile: Profile, issuer: str | None) -> dict[str, Any]:
+    """Which book a payload belongs to — included wherever the issuer matters."""
+    return {
+        "slug": profile.slug,
+        "issuer": issuer,
+        "initialised": profile.initialised,
+        "legacy_root": profile.legacy,
+    }
 
 
 def invoice_summary(invoice: Invoice, has_pdf: bool | None = None) -> dict[str, Any]:

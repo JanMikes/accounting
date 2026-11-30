@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from types import ModuleType
 
-from tests.conftest import PREFERRED_ACCOUNT, seed_data_dir
+from tests.conftest import PREFERRED_ACCOUNT, seed_legacy_root
 
 
 def load_guard() -> ModuleType:
@@ -24,8 +24,8 @@ guard = load_guard()
 
 
 def findings(tmp_path: Path, text: str, name: str = "src/x.py") -> list[str]:
-    settings = seed_data_dir(tmp_path / "books")
-    secrets = guard.load_secrets(settings.data_dir)
+    settings = seed_legacy_root(tmp_path / "books")
+    secrets = guard.load_secrets(settings.data_root)
     return list(guard.scan([(name, text)], secrets))
 
 

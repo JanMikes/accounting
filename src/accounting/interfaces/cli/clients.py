@@ -17,6 +17,7 @@ from accounting.interfaces.cli.context import (
     container,
     domain_errors,
     fail,
+    issuer_banner,
     print_json,
     resolve_client,
 )
@@ -52,6 +53,7 @@ def list_(ctx: typer.Context, as_json: Annotated[bool, typer.Option("--json")] =
             cl.address.city,
             ", ".join(rules),
         )
+    console.print(issuer_banner(ctx))
     console.print(table)
 
 
@@ -84,7 +86,7 @@ def add(
     yes: Annotated[bool, typer.Option("--yes", "-y")] = False,
 ) -> None:
     """Add a client. With only --ic, name/address/DIČ come from ARES. Confirm before saving."""
-    c = container(ctx)
+    c = container(ctx, write=True)
     use_case = AddClient(c.clients, None if no_lookup else AresRegistry())
     with domain_errors():
         client = use_case.prepare(
@@ -102,11 +104,12 @@ def add(
                 lookup=not no_lookup,
             )
         )
+        console.print(issuer_banner(ctx))
         print_json(client_to_json(client))
         if not yes:
             if not sys.stdin.isatty():
                 fail("Not a terminal: re-run with --yes after confirming.", code=2)
-            if not typer.confirm("Save this client?", default=False):
+            if not typer.confirm(f"Save this client to profile {c.profile.slug}?", default=False):
                 raise typer.Exit(1)
         use_case.add(client)
     console.print(f"[green]Added client {client.id}[/]")
