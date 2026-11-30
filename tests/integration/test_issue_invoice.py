@@ -188,3 +188,14 @@ def test_amend_keeps_history_and_rerenders(container: Container, renderer: FakeR
     assert stored.due_date == date(2026, 12, 5)
     assert stored.amendments[0].changes[0].old == original.due_date.isoformat()
     assert renderer.rendered == [number, number]
+
+
+def test_vat_payer_supplier_cannot_issue_yet(container: Container) -> None:
+    """VAT invoices (rates, tax base, recap) are not implemented — refuse rather than issue a
+    wrong tax document."""
+    from dataclasses import replace
+
+    container.supplier.save(replace(container.supplier.get(), vat_payer=True))
+    with pytest.raises(ValidationError, match="not supported"):
+        issue(container, client_id="acme", items=(ItemInput("Vývoj", Decimal(1000)),))
+    assert container.invoices.all() == []

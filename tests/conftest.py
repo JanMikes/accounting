@@ -21,7 +21,8 @@ from accounting.domain.invoicing.supplier import Supplier
 from accounting.domain.shared.bank import BankAccount
 from accounting.domain.shared.party import Address
 from accounting.infrastructure.clock import FixedClock
-from accounting.infrastructure.config import Settings, load_settings
+from accounting.infrastructure.config import DataLayout, Settings, load_settings
+from accounting.infrastructure.profiles import Profile, Workspace
 from accounting.infrastructure.storage import serialization as ser
 from accounting.infrastructure.storage.files import write_json
 from accounting.interfaces.cli import context as cli_context
@@ -31,6 +32,7 @@ SUPPLIER_ACCOUNT = "19-2000145399/0800"
 SUPPLIER_IBAN = "CZ6508000000192000145399"
 PREFERRED_ACCOUNT = "1234567899/0800"
 PREFERRED_IBAN = "CZ5508000000001234567899"
+PROFILE = "jana"  # fictional profile slug used by the default fixtures
 
 
 @pytest.fixture(autouse=True)
@@ -41,6 +43,7 @@ def _isolate_environment(
     sandbox = tmp_path_factory.mktemp("sandbox")
     monkeypatch.setenv("ACCOUNTING_DATA_DIR", str(sandbox / "data-dir-from-env"))
     monkeypatch.setenv("ACCOUNTING_CONFIG", str(sandbox / "no-config.toml"))
+    monkeypatch.delenv("ACCOUNTING_PROFILE", raising=False)
     monkeypatch.setenv("COLUMNS", "200")  # stable rich output in CLI assertions
     monkeypatch.setattr(
         "accounting.infrastructure.config.USER_CONFIG", sandbox / "no-user-config.toml"
@@ -106,12 +109,18 @@ def make_clients() -> list[Client]:
     ]
 
 
-def seed_data_dir(root: Path) -> Settings:
-    settings = load_settings(data_dir_override=root, env={}, config_candidates=[])
-    layout = settings.layout
+def make_settings(data_root: Path) -> Settings:
+    return load_settings(data_dir_override=data_root, env={}, config_candidates=[])
+
+
+def seed_book(layout: DataLayout, supplier: Supplier | None = None) -> None:
+    """A complete book (supplier, three clients, no invoices) in the given folder."""
     write_json(
         layout.supplier_file,
-        {"schema_version": ser.SCHEMA_VERSION, "supplier": ser.supplier_to_json(make_supplier())},
+        {
+            "schema_version": ser.SCHEMA_VERSION,
+            "supplier": ser.supplier_to_json(supplier or make_supplier()),
+        },
     )
     write_json(
         layout.clients_file,
@@ -124,12 +133,46 @@ def seed_data_dir(root: Path) -> Settings:
         layout.invoices_file,
         {"schema_version": ser.SCHEMA_VERSION, "invoices": [], "external_numbers": []},
     )
-    return settings
+
+
+def seed_profile(data_root: Path, slug: str = PROFILE, supplier: Supplier | None = None) -> Profile:
+    profile = Workspace(data_root).create(slug)
+    seed_book(profile.layout, supplier)
+    return profile
+
+
+def seed_legacy_root(data_root: Path) -> Settings:
+    """The pre-profiles layout: one book directly in the data root (profile ``root``)."""
+    seed_book(DataLayout(data_root))
+    return make_settings(data_root)
+
+
+def other_supplier() -> Supplier:
+    """A second, fictional issuer for isolation tests."""
+    return Supplier(
+        id="supplier",
+        name="Petr Druhý",
+        address=Address("Jiná 9", "600 00", "Brno"),
+        company_id="27074358",
+        email="petr@example.com",
+        bank_account=BankAccount.from_czech(PREFERRED_ACCOUNT, swift="GIBACZPX"),
+    )
 
 
 @pytest.fixture
-def settings(tmp_path: Path) -> Settings:
-    return seed_data_dir(tmp_path / "books")
+def data_root(tmp_path: Path) -> Path:
+    return tmp_path / "books"
+
+
+@pytest.fixture
+def settings(data_root: Path) -> Settings:
+    seed_profile(data_root)
+    return make_settings(data_root)
+
+
+@pytest.fixture
+def profile(settings: Settings) -> Profile:
+    return Workspace(settings.data_root).get(PROFILE)
 
 
 @pytest.fixture
@@ -137,14 +180,25 @@ def renderer() -> FakeRenderer:
     return FakeRenderer()
 
 
-@pytest.fixture
-def container(settings: Settings, renderer: FakeRenderer) -> Container:
-    return build_container(settings, clock=FixedClock(FIXED_NOW), renderer=renderer)
+def make_builder(renderer: FakeRenderer) -> cli_context.ContainerBuilder:
+    return lambda s, p: build_container(s, p, clock=FixedClock(FIXED_NOW), renderer=renderer)
 
 
 @pytest.fixture
-def cli_container(container: Container) -> Iterator[Container]:
-    """Make the CLI use the test container instead of resolving real settings."""
-    cli_context.set_container_factory(lambda _data_dir: container)
-    yield container
-    cli_context.set_container_factory(None)
+def container(settings: Settings, profile: Profile, renderer: FakeRenderer) -> Container:
+    return build_container(settings, profile, clock=FixedClock(FIXED_NOW), renderer=renderer)
+
+
+@pytest.fixture
+def cli_settings(settings: Settings, renderer: FakeRenderer) -> Iterator[Settings]:
+    """The CLI reads the temp data root (profile resolution runs for real) with a fake renderer
+    and a fixed clock."""
+    cli_context.set_test_hooks(lambda _data_dir: settings, make_builder(renderer))
+    yield settings
+    cli_context.set_test_hooks()
+
+
+@pytest.fixture
+def cli_container(container: Container, cli_settings: Settings) -> Container:
+    """The CLI works on the default test profile; the returned container sees the same files."""
+    return container

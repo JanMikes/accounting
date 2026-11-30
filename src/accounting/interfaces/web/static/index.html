@@ -10,10 +10,15 @@
 <body>
   <header class="topbar">
     <div>
-      <h1>Fakturace</h1>
-      <div class="sub" id="supplier-name">&nbsp;</div>
+      <div class="sub">Fakturace</div>
+      <h1 id="supplier-name">&nbsp;</h1>
     </div>
-    <button class="btn primary" id="new-invoice-btn" type="button">+ Nová faktura</button>
+    <div class="topbar-actions">
+      <label class="profile-switch" id="profile-row">Vystavovatel
+        <select id="profile-switch" aria-label="Přepnout vystavovatele"></select>
+      </label>
+      <button class="btn primary" id="new-invoice-btn" type="button">+ Nová faktura</button>
+    </div>
   </header>
 
   <main>
@@ -76,6 +81,7 @@
   <dialog id="new-dialog">
     <form id="new-form" method="dialog">
       <h2>Nová faktura</h2>
+      <p class="issuer-line">Vystavuje: <b id="dialog-issuer"></b></p>
       <label>Odběratel
         <select name="client_id" id="n-client" required></select>
       </label>

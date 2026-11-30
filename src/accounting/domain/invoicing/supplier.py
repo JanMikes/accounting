@@ -1,4 +1,4 @@
-"""The supplier (dodavatel) — the business issuing invoices from this data directory."""
+"""The supplier (dodavatel) — the issuer of one profile's book (one supplier per profile)."""
 
 from __future__ import annotations
 
@@ -6,6 +6,11 @@ from dataclasses import dataclass
 
 from accounting.domain.shared.bank import BankAccount
 from accounting.domain.shared.party import Address, PartySnapshot
+
+VAT_PAYER_UNSUPPORTED = (
+    "VAT-payer invoicing (plátce DPH: VAT rates, tax base, VAT recap) is not supported yet; "
+    "the app only issues invoices for non-payers."
+)
 
 
 @dataclass(frozen=True, slots=True)

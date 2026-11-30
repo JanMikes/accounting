@@ -44,7 +44,7 @@ def test_amounts_are_stored_as_strings(container: Container) -> None:
     container.invoices.add(
         invoice("20260001", items=(LineItem("A", Decimal("0.1")), LineItem("B", Decimal("0.2"))))
     )
-    raw = json.loads(container.settings.layout.invoices_file.read_text())
+    raw = json.loads(container.layout.invoices_file.read_text())
     stored = raw["invoices"][0]
     assert stored["total"] == "0.30"
     assert stored["items"][0]["unit_price"] == "0.10"
@@ -59,7 +59,7 @@ def test_duplicate_numbers_are_refused(container: Container) -> None:
 
 def test_tampered_total_is_detected(container: Container) -> None:
     container.invoices.add(invoice("20260001"))
-    path = container.settings.layout.invoices_file
+    path = container.layout.invoices_file
     raw = json.loads(path.read_text())
     raw["invoices"][0]["total"] = "999.00"
     path.write_text(json.dumps(raw))
@@ -68,7 +68,7 @@ def test_tampered_total_is_detected(container: Container) -> None:
 
 
 def test_unknown_schema_version_is_refused(container: Container) -> None:
-    path = container.settings.layout.invoices_file
+    path = container.layout.invoices_file
     path.write_text(json.dumps({"schema_version": 99, "invoices": []}))
     with pytest.raises(ValidationError, match="schema_version"):
         container.invoices.all()
@@ -84,7 +84,7 @@ def test_missing_data_dir_has_helpful_error(tmp_path: object) -> None:
 
 
 def test_writes_keep_rolling_backups(container: Container) -> None:
-    layout = container.settings.layout
+    layout = container.layout
     for n in range(1, MAX_BACKUPS_PER_FILE + 5):
         container.invoices.add(invoice(f"2026{n:04d}", issue=date(2026, 3, 10)))
     backups = list(layout.backups_dir.glob("invoices.*.json"))
@@ -102,7 +102,7 @@ def test_replace_updates_in_place(container: Container) -> None:
 
 
 def test_external_numbers_are_read(container: Container) -> None:
-    layout = container.settings.layout
+    layout = container.layout
     write_json(
         layout.invoices_file,
         {

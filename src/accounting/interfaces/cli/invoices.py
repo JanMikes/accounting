@@ -14,6 +14,7 @@ from typing import Annotated
 import typer
 
 from accounting.application.invoicing.amend_invoice import AmendInvoiceCommand
+from accounting.application.invoicing.external_numbers import RegisterExternalNumber
 from accounting.application.invoicing.issue_invoice import (
     AccountChoice,
     AccountConfirmationRequired,
@@ -32,6 +33,8 @@ from accounting.interfaces.cli.context import (
     container,
     domain_errors,
     fail,
+    issuer_banner,
+    issuer_name,
     print_json,
     resolve_client,
 )
@@ -39,6 +42,11 @@ from accounting.interfaces.cli.presenters import invoices_table, recap_lines
 from accounting.localization.cs import format_money
 
 app = typer.Typer(help="Issue and browse invoices.", no_args_is_help=True)
+external_app = typer.Typer(
+    help="Numbers of the series used outside the app (they block reuse, no statistics).",
+    no_args_is_help=True,
+)
+app.add_typer(external_app, name="external")
 
 ITEM_HELP = "Line item 'DESCRIPTION=PRICE' or 'DESCRIPTION=QTYxPRICE'. Repeatable."
 _ITEM_RE = re.compile(r"^(?P<desc>.+?)=(?:(?P<qty>[\d.,]+)\s*[x×*]\s*)?(?P<price>[\d\s.,]+)$")
@@ -108,7 +116,7 @@ def new(
     as_json: Annotated[bool, typer.Option("--json", help="Machine-readable output.")] = False,
 ) -> None:
     """Issue a new invoice: shows a recap and asks for confirmation before writing anything."""
-    c = container(ctx)
+    c = container(ctx, write=True)
     with domain_errors():
         target = resolve_client(c, client)
         items = [parse_item(i) for i in item or []]
@@ -146,11 +154,16 @@ def new(
 
         if as_json and dry_run:
             print_json(
-                {"draft": views.invoice_detail(draft.invoice), "warnings": list(draft.warnings)}
+                {
+                    "profile": views.profile_json(c.profile, draft.invoice.supplier.name),
+                    "draft": views.invoice_detail(draft.invoice),
+                    "warnings": list(draft.warnings),
+                }
             )
             return
         if not as_json:
             console.rule("Recap")
+            console.print(issuer_banner(ctx))
             for line in recap_lines(draft.invoice, draft.warnings):
                 console.print(line)
             console.rule()
@@ -160,12 +173,19 @@ def new(
         if not yes:
             if not _interactive():
                 fail("Not a terminal: re-run with --yes after confirming the recap.", code=2)
-            if not typer.confirm("Issue this invoice?", default=False):
+            prompt = f"Issue this invoice as {draft.invoice.supplier.name} [{c.profile.slug}]?"
+            if not typer.confirm(prompt, default=False):
                 console.print("Cancelled.")
                 raise typer.Exit(1)
         issued = c.issue_invoice.issue(draft)
     if as_json:
-        print_json({"invoice": views.invoice_detail(issued.invoice), "pdf": str(issued.pdf_path)})
+        print_json(
+            {
+                "profile": views.profile_json(c.profile, issued.invoice.supplier.name),
+                "invoice": views.invoice_detail(issued.invoice),
+                "pdf": str(issued.pdf_path),
+            }
+        )
     else:
         console.print(f"[green]Issued {issued.invoice.number}[/] → {issued.pdf_path}")
 
@@ -194,6 +214,7 @@ def list_(
     if as_json:
         print_json(
             {
+                "profile": views.profile_json(c.profile, issuer_name(c)),
                 "invoices": [
                     views.invoice_summary(i, c.documents.invoice_pdf_path(i.number) is not None)
                     for i in found
@@ -202,6 +223,7 @@ def list_(
             }
         )
         return
+    console.print(issuer_banner(ctx))
     console.print(invoices_table(found))
     if found:
         currencies = {i.currency for i in found}
@@ -250,7 +272,7 @@ def show(
 @app.command("regenerate")
 def regenerate(ctx: typer.Context, number: str) -> None:
     """Re-render the PDF from the stored record (record unchanged)."""
-    c = container(ctx)
+    c = container(ctx, write=True)
     with domain_errors():
         path = c.regenerate_pdf(_number(number))
     console.print(f"[green]Regenerated[/] {path}")
@@ -288,7 +310,7 @@ def amend(
     yes: Annotated[bool, typer.Option("--yes", "-y")] = False,
 ) -> None:
     """Correct an issued invoice (only on explicit instruction). Original values stay in the log."""
-    c = container(ctx)
+    c = container(ctx, write=True)
     with domain_errors():
         items = (
             tuple(
@@ -307,12 +329,17 @@ def amend(
                 note=note,
             )
         )
+        console.rule("Amendment")
+        console.print(issuer_banner(ctx))
+        console.print(f"Invoice      {original.number}  ({original.client.name})")
         for change in amended.amendments[-1].changes:
             console.print(f"{change.field}: {change.old} → {change.new}")
+        console.rule()
         if not yes:
             if not _interactive():
                 fail("Not a terminal: re-run with --yes after confirming.", code=2)
-            if not typer.confirm(f"Amend {original.number}?", default=False):
+            prompt = f"Amend {original.number} of {original.supplier.name} [{c.profile.slug}]?"
+            if not typer.confirm(prompt, default=False):
                 raise typer.Exit(1)
         path = c.amend_invoice.apply(amended)
     console.print(f"[green]Amended {amended.number}[/] → {path}")
@@ -327,3 +354,46 @@ def open_(ctx: typer.Context, number: str) -> None:
         fail(f"No PDF for {number}")
     subprocess.run(["open", str(path)], check=False)
     console.print(str(path))
+
+
+@external_app.command("add")
+def external_add(
+    ctx: typer.Context,
+    number: str,
+    note: Annotated[str | None, typer.Option(help="E.g. where it was issued.")] = None,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help="Show the recap only.")] = False,
+    yes: Annotated[bool, typer.Option("--yes", "-y")] = False,
+) -> None:
+    """Register a number used outside the app, e.g. the last one before switching to this app."""
+    c = container(ctx, write=True)
+    use_case = RegisterExternalNumber(c.invoices)
+    with domain_errors():
+        draft = use_case.prepare(_number(number), note)
+        console.print(issuer_banner(ctx))
+        console.print(f"External     {draft.external.number}  {draft.external.note or ''}")
+        console.print(
+            f"Next number  {draft.next_number_after} (for an invoice issued in that year)"
+        )
+        if dry_run:
+            console.print("[dim]Dry run — nothing written.[/]")
+            return
+        if not yes:
+            if not _interactive():
+                fail("Not a terminal: re-run with --yes after confirming.", code=2)
+            if not typer.confirm(f"Register {draft.external.number}?", default=False):
+                raise typer.Exit(1)
+        use_case.register(draft)
+    console.print(f"[green]Registered {draft.external.number}[/] as used outside the app")
+
+
+@external_app.command("list")
+def external_list(ctx: typer.Context) -> None:
+    """List numbers registered as used outside the app."""
+    c = container(ctx)
+    with domain_errors():
+        external = c.invoices.external_numbers()
+    console.print(issuer_banner(ctx))
+    for e in external:
+        console.print(f"{e.number}  {e.note or ''}")
+    if not external:
+        console.print("[dim]none[/]")

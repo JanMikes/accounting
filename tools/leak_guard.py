@@ -207,7 +207,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--data-dir", help="Override the data dir used to build the deny-list.")
     args = parser.parse_args(argv)
 
-    data_dir = load_settings(data_dir_override=args.data_dir).data_dir
+    data_dir = load_settings(data_dir_override=args.data_dir).data_root
     secrets = load_secrets(data_dir) if data_dir.is_dir() else []
     if not secrets:
         print(

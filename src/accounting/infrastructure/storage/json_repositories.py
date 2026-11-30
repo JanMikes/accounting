@@ -31,7 +31,8 @@ class DataDirNotInitialised(NotFoundError):
 def _load(path: Path, key: str) -> dict[str, Any]:
     if not path.exists():
         raise DataDirNotInitialised(
-            f"Missing {path}. Run `accounting init` or `accounting migrate-legacy` first."
+            f"Missing {path}. Run `accounting init` (for this profile) or "
+            "`accounting migrate-legacy` first."
         )
     document = read_json(path)
     ser.check_schema(document, str(path))
@@ -46,6 +47,9 @@ class JsonSupplierRepository:
 
     def get(self) -> Supplier:
         return ser.supplier_from_json(_load(self._layout.supplier_file, "supplier")["supplier"])
+
+    def exists(self) -> bool:
+        return self._layout.supplier_file.exists()
 
     def save(self, supplier: Supplier) -> None:
         with exclusive_lock(self._layout.lock_file):
@@ -119,6 +123,17 @@ class JsonInvoiceRepository:
                     write_json(self._layout.invoices_file, document, self._layout.backups_dir)
                     return
             raise NotFoundError(f"Invoice {invoice.number} not found")
+
+    def add_external(self, external: ExternalNumber) -> None:
+        with exclusive_lock(self._layout.lock_file):
+            document = self._document()
+            stored: list[dict[str, Any]] = document.setdefault("external_numbers", [])
+            used = {i["number"] for i in document["invoices"]} | {e["number"] for e in stored}
+            if str(external.number) in used:
+                raise ValidationError(f"Number {external.number} is already used")
+            stored.append(ser.external_to_json(external))
+            stored.sort(key=lambda e: e["number"])
+            write_json(self._layout.invoices_file, document, self._layout.backups_dir)
 
 
 class FileDocumentStore:

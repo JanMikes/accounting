@@ -2,6 +2,9 @@
 "use strict";
 
 const SVG = "http://www.w3.org/2000/svg";
+// Every profile (issuer) lives under /p/<slug>/ — the slug in the URL makes each tab unambiguous.
+const PROFILE = (location.pathname.match(/^\/p\/([a-z0-9-]+)\//) || [])[1] || null;
+const BASE = PROFILE ? `/p/${PROFILE}` : null;
 const state = { clients: [], clientColor: new Map(), meta: null, invoices: [], sort: { key: "number", dir: -1 } };
 const $ = (sel) => document.querySelector(sel);
 
@@ -160,8 +163,8 @@ function qs(obj) { const p = new URLSearchParams(); for (const [k, v] of Object.
 async function refresh() {
   const f = filters();
   const [list, ov] = await Promise.all([
-    api(`/api/invoices?${qs(f)}`),
-    api(`/api/overview?${qs({ client: f.client, year: f.year })}`),
+    api(`${BASE}/api/invoices?${qs(f)}`),
+    api(`${BASE}/api/overview?${qs({ client: f.client, year: f.year })}`),
   ]);
   syncYears(list.years);
   state.invoices = list.invoices;
@@ -228,7 +231,7 @@ function renderTable() {
   $("#invoices tbody").replaceChildren(...rows.map((inv) => h("tr", {
     class: inv.has_pdf ? "" : "no-pdf",
     title: inv.has_pdf ? "Otevřít PDF" : "PDF chybí — spusť `accounting invoices regenerate`",
-    onclick: () => inv.has_pdf && window.open(`/pdf/${inv.number}`, "_blank", "noopener"),
+    onclick: () => inv.has_pdf && window.open(`${BASE}/pdf/${inv.number}`, "_blank", "noopener"),
   },
     h("td", {}, inv.number, inv.amended ? h("span", { class: "badge" }, "opraveno") : null),
     h("td", {}, h("span", { class: "dot", color: state.clientColor.get(inv.client_id) || "var(--muted)" }), inv.client_name),
@@ -293,6 +296,7 @@ function renderRecap(res) {
   const inv = res.invoice;
   const line = (k, v) => h("div", {}, h("span", { class: "muted" }, `${k}: `), v);
   $("#n-recap").replaceChildren(
+    line("Dodavatel", inv.supplier.name),
     line("Číslo", `${inv.number} (VS ${inv.variable_symbol}, KS ${inv.constant_symbol ?? "–"})`),
     line("Odběratel", `${inv.client.name}${inv.client.company_id ? `, IČ ${inv.client.company_id}` : ""}`),
     line("Vystaveno / splatnost", `${czDate(inv.issue_date)} → ${czDate(inv.due_date)}`),
@@ -307,7 +311,7 @@ function renderRecap(res) {
 async function preview() {
   $("#n-error").hidden = true;
   try {
-    const res = await api("/api/invoices/preview", { method: "POST", body: JSON.stringify(formBody()) });
+    const res = await api(`${BASE}/api/invoices/preview`, { method: "POST", body: JSON.stringify(formBody()) });
     previewed = res.invoice.number;
     renderRecap(res);
     $("#n-issue-btn").disabled = false;
@@ -319,11 +323,11 @@ async function issue() {
   if (!previewed) return;
   $("#n-issue-btn").disabled = true;
   try {
-    const res = await api("/api/invoices", { method: "POST", body: JSON.stringify({ ...formBody(), confirm: true, expected_number: previewed }) });
+    const res = await api(`${BASE}/api/invoices`, { method: "POST", body: JSON.stringify({ ...formBody(), confirm: true, expected_number: previewed, profile: PROFILE }) });
     dlg.close();
     await loadMeta();
     await refresh();
-    window.open(`/pdf/${res.invoice.number}`, "_blank", "noopener");
+    window.open(`${BASE}/pdf/${res.invoice.number}`, "_blank", "noopener");
   } catch (err) { showError(err.message); }
 }
 function showError(msg) { const e = $("#n-error"); e.textContent = msg; e.hidden = false; }
@@ -340,13 +344,40 @@ function openDialog() {
 
 // ── boot ─────────────────────────────────────────────────────────────
 async function loadMeta() {
-  state.meta = await api("/api/meta");
+  state.meta = await api(`${BASE}/api/meta`);
   $("#supplier-name").textContent = state.meta.supplier.name;
+  $("#dialog-issuer").textContent = state.meta.supplier.name;
+  document.title = `${state.meta.supplier.name} · Fakturace`;
+}
+
+// ── profile switcher (one book per issuer) ────────────────────────────
+async function loadProfiles() {
+  const { profiles } = await api("/api/profiles");
+  const sel = $("#profile-switch");
+  sel.replaceChildren(
+    ...(PROFILE ? [] : [h("option", { value: "" }, "Vyber vystavovatele…")]),
+    ...profiles.map((p) => h("option", { value: p.slug }, p.issuer ? `${p.issuer} (${p.slug})` : `${p.slug} — nenastaveno`)),
+  );
+  sel.value = PROFILE || "";
+  $("#profile-row").hidden = profiles.length < 2 && Boolean(PROFILE);
+  sel.addEventListener("change", () => { if (sel.value) location.assign(`/p/${sel.value}/`); });
+  return profiles;
 }
 
 async function boot() {
+  const profiles = await loadProfiles();
+  if (!PROFILE) {
+    // start page without a profile in the URL: nothing to show until one is picked
+    $("#new-invoice-btn").hidden = true;
+    $("main").replaceChildren(h("section", { class: "card picker" },
+      h("h2", {}, "Vyber vystavovatele"),
+      h("p", { class: "muted" }, profiles.length ? "Každý vystavovatel má vlastní faktury, klienty i číselnou řadu." : "Zatím neexistuje žádný profil: `accounting profiles create <název>`."),
+      ...profiles.map((p) => h("a", { class: "btn", href: `/p/${p.slug}/` }, p.issuer || p.slug)),
+    ));
+    return;
+  }
   await loadMeta();
-  state.clients = await api("/api/clients");
+  state.clients = await api(`${BASE}/api/clients`);
   state.clients.forEach((c, i) => state.clientColor.set(c.id, `var(--series-${(i % 8) + 1})`));
   $("#f-client").append(...state.clients.map((c) => h("option", { value: c.id }, c.name)));
   $("#f-year").append(h("option", { value: state.meta.today.slice(0, 4) }, state.meta.today.slice(0, 4)));

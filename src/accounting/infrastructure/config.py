@@ -1,11 +1,14 @@
-"""Configuration: where the private data directory lives, web server settings.
+"""Configuration: where the private data root lives, the default profile, web server settings.
 
-Resolution order for the data directory (first hit wins) — docs/decisions/0001:
+Resolution order for the data root (first hit wins) — docs/decisions/0001:
 1. explicit override (CLI ``--data-dir``)
 2. env ``ACCOUNTING_DATA_DIR``
 3. ``data_dir`` in the first existing config file:
    env ``ACCOUNTING_CONFIG`` → ``<repo>/config.toml`` → ``~/.config/accounting/config.toml``
 4. default ``~/Documents/Fakturace``
+
+The data root holds one book per issuer profile (``profiles/<slug>/``, docs/decisions/0008);
+which profile a command works on is resolved in ``infrastructure/profiles.py``.
 """
 
 from __future__ import annotations
@@ -17,6 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ENV_DATA_DIR = "ACCOUNTING_DATA_DIR"
+ENV_PROFILE = "ACCOUNTING_PROFILE"
 ENV_CONFIG = "ACCOUNTING_CONFIG"
 DEFAULT_DATA_DIR = Path("~/Documents/Fakturace")
 USER_CONFIG = Path("~/.config/accounting/config.toml")
@@ -25,7 +29,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 @dataclass(frozen=True, slots=True)
 class DataLayout:
-    """Files inside the data directory. The only place that knows these paths."""
+    """Files inside one book (a profile's folder). The only place that knows these paths."""
 
     root: Path
 
@@ -72,17 +76,14 @@ class DataLayout:
 
 @dataclass(frozen=True, slots=True)
 class Settings:
-    data_dir: Path
-    data_dir_source: str  # human-readable: where the value came from
+    data_root: Path
+    data_root_source: str  # human-readable: where the value came from
     config_file: Path | None
+    default_profile: str | None = None  # used only when --profile / ACCOUNTING_PROFILE are unset
     web_host: str = "127.0.0.1"  # bind address — keep it loopback
     web_port: int = 8765
     web_hostname: str | None = None  # optional friendly name, e.g. from /etc/hosts
     currency: str = "CZK"
-
-    @property
-    def layout(self) -> DataLayout:
-        return DataLayout(self.data_dir)
 
     @property
     def web_url(self) -> str:
@@ -124,10 +125,12 @@ def load_settings(
 
     web = config.get("web") if isinstance(config.get("web"), dict) else {}
     assert isinstance(web, dict)
+    default_profile = config.get("default_profile")
     return Settings(
-        data_dir=data_dir.expanduser().resolve(),
-        data_dir_source=source,
+        data_root=data_dir.expanduser().resolve(),
+        data_root_source=source,
         config_file=config_file,
+        default_profile=str(default_profile).strip() if default_profile else None,
         web_host=str(web.get("host", "127.0.0.1")),
         web_port=int(web.get("port", 8765)),
         web_hostname=str(web["hostname"]).strip().lower() if web.get("hostname") else None,
