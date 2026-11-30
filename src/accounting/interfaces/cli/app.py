@@ -58,7 +58,7 @@ def config(ctx: typer.Context) -> None:
     s = container(ctx).settings
     console.print(f"data dir     {s.data_dir}  [dim]({s.data_dir_source})[/]")
     console.print(f"config file  {s.config_file or '-'}")
-    console.print(f"web          http://{s.web_host}:{s.web_port}")
+    console.print(f"web          {s.web_url}  [dim](bound to {s.web_host})[/]")
 
 
 @app.command("stats")
@@ -123,8 +123,10 @@ def serve(
     from accounting.interfaces.web.server import create_server
 
     c = container(ctx)
-    server = create_server(c, host=c.settings.web_host, port=port or c.settings.web_port)
-    url = f"http://{c.settings.web_host}:{server.server_address[1]}/"
+    s = c.settings
+    extra = frozenset({s.web_hostname}) if s.web_hostname else frozenset()
+    server = create_server(c, host=s.web_host, port=port or s.web_port, extra_hostnames=extra)
+    url = f"http://{s.web_hostname or s.web_host}:{server.server_address[1]}/"
     console.print(f"Serving {url}  (data: {c.settings.data_dir}) — Ctrl+C to stop")
     if open_browser:
         webbrowser.open(url)

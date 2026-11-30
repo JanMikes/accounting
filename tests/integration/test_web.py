@@ -182,3 +182,38 @@ def test_pdf_served_by_number_only(server_url: str, container: Container) -> Non
     for bad in ("/pdf/../../etc/passwd", "/pdf/20260002", "/pdf/%2e%2e%2fdata"):
         status, _, _ = request(server_url + bad)
         assert status == 404
+
+
+@pytest.fixture
+def named_server_url(container: Container) -> Iterator[str]:
+    server = create_server(container, port=0, extra_hostnames=frozenset({"Accounting.Local"}))
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    yield f"http://127.0.0.1:{server.server_address[1]}"
+    server.shutdown()
+    server.server_close()
+
+
+def test_configured_hostname_is_accepted(named_server_url: str, container: Container) -> None:
+    port = named_server_url.rsplit(":", 1)[1]
+    status, _, _ = request(
+        named_server_url + "/api/meta", headers={"Host": f"accounting.local:{port}"}
+    )
+    assert status == 200
+    status, _, _ = request(named_server_url + "/api/meta", headers={"Host": f"other.local:{port}"})
+    assert status == 403
+    headers = {
+        "Host": f"accounting.local:{port}",
+        "Origin": f"http://accounting.local:{port}",
+        "Content-Type": "application/json",
+    }
+    status, raw, _ = request(
+        named_server_url + "/api/invoices", "POST", body(confirm=True), headers
+    )
+    assert status == 201, raw
+
+
+def test_unconfigured_hostname_is_refused(server_url: str) -> None:
+    port = server_url.rsplit(":", 1)[1]
+    status, _, _ = request(server_url + "/api/meta", headers={"Host": f"accounting.local:{port}"})
+    assert status == 403

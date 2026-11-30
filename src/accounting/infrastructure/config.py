@@ -75,13 +75,18 @@ class Settings:
     data_dir: Path
     data_dir_source: str  # human-readable: where the value came from
     config_file: Path | None
-    web_host: str = "127.0.0.1"
+    web_host: str = "127.0.0.1"  # bind address — keep it loopback
     web_port: int = 8765
+    web_hostname: str | None = None  # optional friendly name, e.g. from /etc/hosts
     currency: str = "CZK"
 
     @property
     def layout(self) -> DataLayout:
         return DataLayout(self.data_dir)
+
+    @property
+    def web_url(self) -> str:
+        return f"http://{self.web_hostname or self.web_host}:{self.web_port}/"
 
 
 def default_config_candidates(env: Mapping[str, str]) -> list[Path]:
@@ -125,5 +130,6 @@ def load_settings(
         config_file=config_file,
         web_host=str(web.get("host", "127.0.0.1")),
         web_port=int(web.get("port", 8765)),
+        web_hostname=str(web["hostname"]).strip().lower() if web.get("hostname") else None,
         currency=str(config.get("currency", "CZK")),
     )

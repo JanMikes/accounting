@@ -60,3 +60,12 @@ def test_tests_never_see_the_real_data_dir() -> None:
     """Guard for the autouse isolation fixture in conftest.py."""
     s = load_settings()
     assert "data-dir-from-env" in str(s.data_dir)
+
+
+def test_web_hostname_from_config(tmp_path: Path) -> None:
+    cfg = tmp_path / "config.toml"
+    cfg.write_text('[web]\nhostname = "Accounting.Local"\nport = 8765\n', encoding="utf-8")
+    s = load_settings(env={}, config_candidates=[cfg])
+    assert s.web_hostname == "accounting.local"
+    assert s.web_url == "http://accounting.local:8765/"
+    assert load_settings(env={}, config_candidates=[]).web_hostname is None

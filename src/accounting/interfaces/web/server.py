@@ -2,7 +2,8 @@
 
 Security model (single user, local machine):
 - binds to 127.0.0.1 by default;
-- rejects requests whose Host header is not localhost/127.0.0.1 (DNS-rebinding protection);
+- rejects requests whose Host header is not localhost/127.0.0.1 or the configured
+  `[web] hostname` (DNS-rebinding protection);
 - state-changing requests must be JSON with an Origin equal to our own (blocks cross-site POSTs);
 - PDFs are looked up by invoice number, never by a client-supplied path.
 """
@@ -26,12 +27,13 @@ STATIC_FILES = {
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/app.css": ("app.css", "text/css; charset=utf-8"),
 }
-ALLOWED_HOSTNAMES = {"127.0.0.1", "localhost"}
+LOOPBACK_HOSTNAMES = frozenset({"127.0.0.1", "localhost"})
 MAX_BODY = 64 * 1024
 
 
 class Handler(BaseHTTPRequestHandler):
     container: ClassVar[Container]
+    allowed_hostnames: ClassVar[frozenset[str]] = LOOPBACK_HOSTNAMES
     server_version = "accounting"
 
     # ── plumbing ──────────────────────────────────────────────────────
@@ -66,7 +68,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _host_ok(self) -> bool:
         host = (self.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]")
-        return host in ALLOWED_HOSTNAMES
+        return host.lower() in self.allowed_hostnames
 
     def _origin_ok(self) -> bool:
         origin = self.headers.get("Origin")
@@ -76,7 +78,7 @@ class Handler(BaseHTTPRequestHandler):
         address = self.server.server_address
         assert isinstance(address, tuple)
         own_port = address[1]
-        return parsed.hostname in ALLOWED_HOSTNAMES and parsed.port == own_port
+        return parsed.hostname in self.allowed_hostnames and parsed.port == own_port
 
     # ── verbs ─────────────────────────────────────────────────────────
     def do_GET(self) -> None:
@@ -133,7 +135,15 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def create_server(
-    container: Container, host: str = "127.0.0.1", port: int = 8765
+    container: Container,
+    host: str = "127.0.0.1",
+    port: int = 8765,
+    extra_hostnames: frozenset[str] = frozenset(),
 ) -> ThreadingHTTPServer:
-    handler = type("BoundHandler", (Handler,), {"container": container})
+    """`extra_hostnames`: names that resolve to this machine (e.g. accounting.local in /etc/hosts)
+    and may appear in Host/Origin headers. Anything else is refused (DNS-rebinding protection)."""
+    allowed = LOOPBACK_HOSTNAMES | {h.lower() for h in extra_hostnames}
+    handler = type(
+        "BoundHandler", (Handler,), {"container": container, "allowed_hostnames": allowed}
+    )
     return ThreadingHTTPServer((host, port), handler)
