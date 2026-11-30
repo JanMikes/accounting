@@ -11,9 +11,11 @@ from collections.abc import Iterator
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import pytest
 
+from accounting.application.ports import PlatformReports
 from accounting.bootstrap import Container, build_container
 from accounting.domain.invoicing.client import Client, RecurringItem
 from accounting.domain.invoicing.invoice import Invoice
@@ -180,13 +182,39 @@ def renderer() -> FakeRenderer:
     return FakeRenderer()
 
 
-def make_builder(renderer: FakeRenderer) -> cli_context.ContainerBuilder:
-    return lambda s, p: build_container(s, p, clock=FixedClock(FIXED_NOW), renderer=renderer)
+def make_builder(
+    renderer: FakeRenderer, stripe: PlatformReports | None = None
+) -> cli_context.ContainerBuilder:
+    return lambda s, p: build_container(
+        s,
+        p,
+        clock=FixedClock(FIXED_NOW),
+        renderer=renderer,
+        stripe_reports=stripe or UnusedStripe(),
+    )
 
 
 @pytest.fixture
 def container(settings: Settings, profile: Profile, renderer: FakeRenderer) -> Container:
-    return build_container(settings, profile, clock=FixedClock(FIXED_NOW), renderer=renderer)
+    return build_container(
+        settings, profile, clock=FixedClock(FIXED_NOW), renderer=renderer,
+        stripe_reports=UnusedStripe(),
+    )  # fmt: skip
+
+
+class UnusedStripe:
+    """Default in tests: any call to Stripe fails loudly (no network in tests)."""
+
+    platform = "stripe"
+
+    def account_id(self) -> str:
+        raise AssertionError("tests must not call Stripe")
+
+    def data_available(self, report_type: str) -> Any:
+        raise AssertionError("tests must not call Stripe")
+
+    def run(self, requests: Any) -> Any:
+        raise AssertionError("tests must not call Stripe")
 
 
 @pytest.fixture

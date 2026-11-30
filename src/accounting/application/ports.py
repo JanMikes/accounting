@@ -5,11 +5,13 @@ Infrastructure provides adapters (JSON files, WeasyPrint, system clock); tests p
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 from typing import Protocol
 
+from accounting.domain.income.platform import PlatformMonth
 from accounting.domain.invoicing.client import Client
 from accounting.domain.invoicing.invoice import ExternalNumber, Invoice
 from accounting.domain.invoicing.numbering import InvoiceNumber
@@ -79,3 +81,42 @@ class CompanyRecord:
 
 class CompanyRegistry(Protocol):
     def lookup(self, company_id: str) -> CompanyRecord | None: ...
+
+
+# ── payment platforms (docs/decisions/0009) ───────────────────────────
+
+
+@dataclass(frozen=True, slots=True)
+class ReportRequest:
+    report_type: str
+    parameters: tuple[tuple[str, str], ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ReportResult:
+    request: ReportRequest
+    run_id: str
+    content: bytes  # the report file exactly as the platform produced it (verified size)
+    error: str | None = None  # set when the platform could not produce the report
+
+
+class PlatformReports(Protocol):
+    """Read-only access to a payment platform's financial reports (Stripe: via its CLI)."""
+
+    platform: str
+
+    def account_id(self) -> str:
+        """The account the platform client is currently authorised for."""
+        ...
+
+    def data_available(self, report_type: str) -> tuple[datetime, datetime]: ...
+    def run(self, requests: Sequence[ReportRequest]) -> list[ReportResult]: ...
+
+
+class PlatformIncomeRepository(Protocol):
+    def linked_account(self, platform: str) -> str | None: ...
+    def link(self, platform: str, account_id: str) -> None: ...
+    def months(self, platform: str | None = None) -> list[PlatformMonth]: ...
+    def add_months(self, months: Sequence[PlatformMonth], files: Mapping[str, bytes]) -> None:
+        """Archive the raw files, then store the months. Must refuse an already stored month."""
+        ...

@@ -79,7 +79,7 @@ function rightRounded(x, y, w, hgt, r) {
   return `M${x},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + hgt - r}Q${x + w},${y + hgt} ${x + w - r},${y + hgt}H${x}Z`;
 }
 
-function columnChart(container, columns, { stacked = false, height = 220, labelFn = (k) => k, tipTitle = (k) => k } = {}) {
+function columnChart(container, columns, { stacked = false, height = 220, labelFn = (k) => k, tipTitle = (k) => k, countLabel = "Faktur", extraRows = () => [] } = {}) {
   container.replaceChildren();
   const W = Math.max(container.clientWidth, 280), H = height, m = { t: 16, r: 8, b: 26, l: 52 };
   const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, role: "img" });
@@ -120,7 +120,8 @@ function columnChart(container, columns, { stacked = false, height = 220, labelF
     hit.addEventListener("mousemove", (e) => showTip(e, tipTitle(col.key), [
       ...(stacked ? segs.map((sg) => [sg.name, money(sg.value)]) : []),
       ["Celkem", money(totals[i])],
-      ["Faktur", String(col.count ?? "")],
+      [countLabel, String(col.count ?? "")],
+      ...extraRows(col),
     ].filter((r) => r[1] !== "")));
     hit.addEventListener("mouseleave", hideTip);
     svg.insertBefore(hit, svg.firstChild.nextSibling);
@@ -166,10 +167,12 @@ async function refresh() {
     api(`${BASE}/api/invoices?${qs(f)}`),
     api(`${BASE}/api/overview?${qs({ client: f.client, year: f.year })}`),
   ]);
-  syncYears(list.years);
+  syncYears([...new Set([...list.years, ...(ov.platform?.by_year || []).map((b) => Number(b.key))])].sort((a, b) => b - a));
   state.invoices = list.invoices;
   renderTiles(ov, f);
+  renderTurnover(ov);
   renderCharts(ov, f);
+  renderPlatform(ov, f);
   renderTable();
   $("#external-note").textContent = list.external_numbers.length
     ? `Čísla použitá mimo aplikaci (bez detailů, nezapočítávají se): ${list.external_numbers.join(", ")}` : "";
@@ -195,6 +198,68 @@ function renderTiles(ov, f) {
     tile("Průměr na fakturu", money(avg), f.client ? "vybraný klient" : "všichni klienti"),
     tile("Další číslo", state.meta.next_number, `splatnost ${state.meta.defaults.due_days} dní`),
   );
+}
+
+// ── turnover for the VAT check (invoices + Stripe gross) ─────────────
+function meter(label, value, threshold, hint) {
+  const v = Number(value), thr = Number(threshold), pct = thr ? (v / thr) * 100 : 0;
+  const fill = h("div", { class: `meter-fill${v >= thr ? " over" : pct >= 80 ? " near" : ""}` });
+  fill.style.width = `${Math.min(100, pct)}%`; // CSSOM: allowed by the CSP
+  return h("div", { class: "meter" },
+    h("div", { class: "meter-head" }, h("span", {}, label), h("b", {}, `${money(v)} · ${Math.round(pct)} %`)),
+    h("div", { class: "meter-track", role: "img", "aria-label": `${Math.round(pct)} % limitu` }, fill),
+    h("div", { class: "muted small" }, hint));
+}
+
+function renderTurnover(ov) {
+  const t = ov.turnover;
+  const thr = t.registration_threshold;
+  const peak = t.rolling_12_peak;
+  $("#vat-meters").replaceChildren(
+    meter(`Kalendářní rok ${t.year}`, t.year_to_date, thr, `limit ${money(thr)} za kalendářní rok`),
+    meter("Klouzavých 12 měsíců", t.rolling_12, thr,
+      `${monthLabel(t.rolling_12_from, true)} – dosud` + (peak ? ` · nejvíc ${money(peak.total)} (12 měsíců do ${monthLabel(peak.period, true)})` : "")),
+  );
+  const hasPlatform = t.platform_until !== null;
+  const months = t.months.slice(-24);
+  columnChart($("#chart-turnover"), months.map((m) => ({
+    key: m.period,
+    segments: [
+      { name: "Faktury", value: Number(m.invoiced), color: "var(--series-1)" },
+      ...(hasPlatform ? [{ name: "Stripe", value: Number(m.platform), color: "var(--series-3)" }] : []),
+    ],
+    rolling: m.rolling_12,
+  })), {
+    stacked: true, height: 200, labelFn: (k) => monthLabel(k), tipTitle: (k) => monthLabel(k, true),
+    countLabel: "", extraRows: (col) => [["Klouzavých 12 měs.", money(col.rolling)]],
+  });
+  $("#vat-legend").replaceChildren(h("span", { color: "var(--series-1)" }, "Faktury"),
+    ...(hasPlatform ? [h("span", { color: "var(--series-3)" }, "Stripe (hrubě)")] : []));
+  $("#vat-foot").textContent =
+    `Od roku 2025: registrace k DPH při obratu nad ${money(thr)} za kalendářní rok; nad ${money(t.immediate_threshold)} plátcem hned následující den. ` +
+    "Obrat se nemusí rovnat hrubým příjmům (osvobozená plnění, plnění s místem v zahraničí) — rozhoduje daňový poradce." +
+    (hasPlatform ? ` Stripe data do ${monthLabel(t.platform_until, true)}.` : "");
+}
+
+// ── Stripe (platform income, never mixed into the invoice charts) ────
+function renderPlatform(ov, f) {
+  const p = ov.platform;
+  $("#platform").hidden = !p;
+  if (!p) return;
+  $("#platform-note").textContent = `hrubě = platby zákazníků po refundacích, před poplatky · data do ${monthLabel(p.last_period, true)}`;
+  columnChart($("#chart-platform"), p.by_month.map((b) => ({
+    key: b.key, count: b.charge_count,
+    segments: [{ name: "Hrubě", value: Number(b.gross), color: "var(--series-3)" }],
+    fees: b.fees, net: b.net,
+  })), {
+    labelFn: (k) => (f.year ? MONTHS[Number(k.split("-")[1]) - 1] : monthLabel(k)),
+    tipTitle: (k) => monthLabel(k, true), countLabel: "Plateb",
+    extraRows: (col) => [["Poplatky", money(col.fees)], ["Čistě", money(col.net)]],
+  });
+  const num = (v) => h("td", { class: "num" }, v);
+  $("#platform-years tbody").replaceChildren(...p.by_year.map((b) => h("tr", {},
+    h("td", {}, b.label), num(String(b.months)), num(nf.format(b.charge_count)), num(money(b.gross)),
+    num(money(b.fees)), num(money(b.net)), num(money(b.payouts)))));
 }
 
 function renderCharts(ov, f) {

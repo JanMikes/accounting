@@ -158,3 +158,16 @@ dialog label.check { display: flex; align-items: center; gap: 8px; text-transfor
   dialog .row { grid-template-columns: 1fr; }
 }
 .chart path, .chart text { pointer-events: none; }
+
+/* turnover / VAT meters */
+.vat, .platform { display: grid; gap: 12px; }
+.meters { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+.meter { display: grid; gap: 6px; }
+.meter-head { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
+.meter-head b { font-variant-numeric: tabular-nums; }
+.meter-track { height: 10px; border-radius: 5px; background: var(--grid); overflow: hidden; }
+.meter-fill { height: 100%; border-radius: 5px; background: var(--series-1); }
+.meter-fill.near { background: var(--series-4); }
+.meter-fill.over { background: var(--danger); }
+.sub-chart { margin: 0; }
+#platform-years td.num, #platform-years th.num { text-align: right; font-variant-numeric: tabular-nums; }

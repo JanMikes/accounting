@@ -4,11 +4,17 @@ from __future__ import annotations
 
 from typing import Any
 
+from accounting.application.reporting.platform import PlatformBucket, PlatformOverview
 from accounting.application.reporting.stats import Overview
+from accounting.application.reporting.turnover import Turnover
+from accounting.domain.income.platform import PlatformMonth
 from accounting.domain.invoicing.client import Client
 from accounting.domain.invoicing.invoice import Invoice
 from accounting.infrastructure.profiles import Profile
-from accounting.infrastructure.storage.serialization import invoice_to_json
+from accounting.infrastructure.storage.serialization import (
+    invoice_to_json,
+    platform_month_to_json,
+)
 
 
 def profile_json(profile: Profile, issuer: str | None) -> dict[str, Any]:
@@ -86,4 +92,66 @@ def overview_json(o: Overview) -> dict[str, Any]:
             for c in o.by_month_client
         ],
         "excluded_other_currency": o.excluded_other_currency,
+    }
+
+
+def platform_month_json(m: PlatformMonth) -> dict[str, Any]:
+    data = platform_month_to_json(m)
+    data.pop("files", None)  # evidence paths/run ids stay in the book, not in views
+    data.pop("account_id", None)
+    return data
+
+
+def _platform_bucket(b: PlatformBucket) -> dict[str, Any]:
+    return {
+        "key": b.key,
+        "label": b.label,
+        "gross": str(b.gross),
+        "fees": str(b.fees),
+        "net": str(b.net),
+        "payouts": str(b.payouts),
+        "refunds": str(b.refunds),
+        "charge_count": b.charge_count,
+        "months": b.months,
+    }
+
+
+def platform_overview_json(o: PlatformOverview | None) -> dict[str, Any] | None:
+    if o is None:
+        return None
+    return {
+        "platform": o.platform,
+        "currency": o.currency,
+        "last_period": o.last_period,
+        "total": _platform_bucket(o.total),
+        "by_year": [_platform_bucket(b) for b in o.by_year],
+        "by_month": [_platform_bucket(b) for b in o.by_month],
+    }
+
+
+def turnover_json(t: Turnover) -> dict[str, Any]:
+    return {
+        "currency": t.currency,
+        "year": t.year,
+        "year_to_date": str(t.year_to_date),
+        "rolling_12": str(t.rolling_12),
+        "rolling_12_from": str(t.rolling_12_from),
+        "rolling_12_peak": (
+            {"period": str(t.rolling_12_peak.period), "total": str(t.rolling_12_peak.rolling_12)}
+            if t.rolling_12_peak
+            else None
+        ),
+        "platform_until": str(t.platform_until) if t.platform_until else None,
+        "registration_threshold": str(t.registration_threshold),
+        "immediate_threshold": str(t.immediate_threshold),
+        "months": [
+            {
+                "period": str(m.period),
+                "invoiced": str(m.invoiced),
+                "platform": str(m.platform),
+                "total": str(m.total),
+                "rolling_12": str(m.rolling_12),
+            }
+            for m in t.months
+        ],
     }

@@ -48,6 +48,7 @@ uv run accounting serve                             # http://127.0.0.1:8765
 | `accounting invoices regenerate 20260001` / `render 20260001 -o x.pdf` | re-render PDF / render elsewhere |
 | `accounting clients list` / `clients add --ic …` | clients (ARES lookup) |
 | `accounting stats [-y 2026] [-c X] [--json]` | totals per year / month / client, rolling 12 months |
+| `accounting -p <slug> stripe link` / `stripe sync [--dry-run]` / `stripe months` | income through Stripe as reconciled monthly settlements (via the Stripe CLI) |
 | `accounting serve` | local web UI per profile (`/p/<slug>/`, switcher in the header) |
 | `accounting config` | where data is read from, which profile and issuer is active |
 | `accounting migrate-legacy <dir>` | one-off import from the original prototype |

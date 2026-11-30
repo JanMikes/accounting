@@ -50,6 +50,11 @@ class DataLayout:
         return self.data_dir / "invoices.json"
 
     @property
+    def platform_income_file(self) -> Path:
+        """Monthly settlements from payment platforms (Stripe), ADR 0009."""
+        return self.data_dir / "platform_income.json"
+
+    @property
     def backups_dir(self) -> Path:
         return self.data_dir / ".backups"
 

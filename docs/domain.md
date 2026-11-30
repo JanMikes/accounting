@@ -101,6 +101,34 @@ values, and the PDF is re-rendered.
 - QR code: SPAYD 1.0 — `ACC` (IBAN+BIC), `AM`, `CC`, `X-VS`, `X-KS`, `MSG: Faktura <number>`.
 - File name: `vystavene-faktury/Vydaná faktura - <number>.pdf`.
 
+## Platform income (Stripe)
+
+- Income received through a payment platform (customer → Stripe → the issuer's bank) is stored
+  as one **settlement per calendar month** (Europe/Prague), not as invoices (ADR 0009). The
+  per-payment documents stay with Stripe, and the raw monthly reports are archived in the
+  profile as evidence.
+- A profile is linked to exactly one Stripe account (`accounting --profile <p> stripe link`).
+  A sync refuses to run when the Stripe CLI is logged into a different account.
+- `stripe sync` fetches only closed months that are missing. A month is stored only if all of
+  these hold:
+  - opening + activity − payouts = closing;
+  - the itemized activity adds up to the summary;
+  - the payouts add up to the payout reconciliation;
+  - its opening balance equals the previous month's closing balance.
+- Platform income is shown **next to** invoice statistics and never added into them.
+  Headline figure: **gross** (customer payments minus refunds, before fees). Stripe's fees are
+  kept separately for the coming expenses module.
+
+## Turnover and VAT registration
+
+- Turnover per month = the profile's invoices (by issue date, CZK) + platform gross.
+- Two figures are shown:
+  - **calendar year to date**: since 2025 the registration threshold is 2 000 000 Kč per
+    calendar year, and above 2 536 500 Kč the issuer becomes a payer from the next day;
+  - **rolling 12 months** (the pre-2025 test, still useful as an early warning), plus its peak.
+- Turnover in the VAT sense can differ from these amounts (exempt supplies, place of supply
+  abroad). The app shows the figures and the tax adviser decides.
+
 ## Statistics
 
 - Per profile: statistics never mix issuers; the output names the issuer.

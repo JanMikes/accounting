@@ -6,6 +6,7 @@ import os
 import sys
 import webbrowser
 from datetime import datetime
+from decimal import Decimal
 from pathlib import Path
 from typing import Annotated
 
@@ -17,14 +18,16 @@ from accounting.application.invoicing.set_up_supplier import (
     SetUpSupplier,
     SetUpSupplierCommand,
 )
+from accounting.application.reporting.platform import PlatformOverview, build_platform_overview
 from accounting.application.reporting.stats import build_overview
+from accounting.application.reporting.turnover import Turnover, build_turnover
 from accounting.domain.errors import DomainError
 from accounting.infrastructure.ares import AresRegistry
 from accounting.infrastructure.legacy.prototype_import import migrate
 from accounting.infrastructure.storage import serialization as ser
 from accounting.infrastructure.storage.files import write_json
 from accounting.interfaces import views
-from accounting.interfaces.cli import clients, invoices, profiles
+from accounting.interfaces.cli import clients, invoices, profiles, stripe
 from accounting.interfaces.cli.context import (
     books,
     console,
@@ -47,6 +50,7 @@ app = typer.Typer(
 app.add_typer(invoices.app, name="invoices")
 app.add_typer(clients.app, name="clients")
 app.add_typer(profiles.app, name="profiles")
+app.add_typer(stripe.app, name="stripe")
 
 
 @app.callback()
@@ -111,11 +115,18 @@ def stats(
             client_id=client_id,
             year=year,
         )
+    platform_months = c.platform_income.months()
+    platform = build_platform_overview(platform_months, "stripe", year)
+    turnover = build_turnover(
+        c.invoices.all(), platform_months, c.clock.today(), c.settings.currency
+    )
     if as_json:
         print_json(
             {
                 "profile": views.profile_json(c.profile, issuer_name(c)),
                 **views.overview_json(overview),
+                "platform": views.platform_overview_json(platform),
+                "turnover": views.turnover_json(turnover),
             }
         )
         return
@@ -149,6 +160,61 @@ def stats(
         console.print(
             f"[dim]{overview.excluded_other_currency} invoices in other currencies not counted[/]"
         )
+    if platform is not None and not client:
+        _print_platform(platform)
+    if not client:
+        _print_turnover(turnover)
+
+
+def _print_platform(platform: PlatformOverview) -> None:
+    cur = platform.currency
+    table = Table(
+        title=f"Stripe (not included above; data through {platform.last_period})",
+        show_edge=False,
+        header_style="bold",
+        title_justify="left",
+    )
+    for column in ("Year", "Months", "Gross", "Fees", "Net", "Payouts"):
+        table.add_column(column, justify="left" if column == "Year" else "right")
+    for b in platform.by_year:
+        table.add_row(
+            b.label,
+            str(b.months),
+            format_money(b.gross, cur),
+            format_money(b.fees, cur),
+            format_money(b.net, cur),
+            format_money(b.payouts, cur),
+        )
+    console.print(table)
+
+
+def _print_turnover(t: Turnover) -> None:
+    cur = t.currency
+    pct = (t.rolling_12 / t.registration_threshold * 100).quantize(Decimal(1))
+    ytd_pct = (t.year_to_date / t.registration_threshold * 100).quantize(Decimal(1))
+    console.print("[bold]Turnover for the VAT check[/] (invoices + Stripe gross)")
+    console.print(
+        f"  calendar year {t.year}     {format_money(t.year_to_date, cur)}  "
+        f"({ytd_pct} % of {format_money(t.registration_threshold, cur)})"
+    )
+    console.print(
+        f"  rolling 12 months      {format_money(t.rolling_12, cur)}  ({pct} %, "
+        f"{t.rolling_12_from} … now)"
+    )
+    if t.rolling_12_peak is not None:
+        console.print(
+            f"  peak 12 months         {format_money(t.rolling_12_peak.rolling_12, cur)}  "
+            f"(ending {t.rolling_12_peak.period})"
+        )
+    if t.platform_until is not None:
+        console.print(
+            f"  [dim]Stripe data through {t.platform_until}; later months not synced yet[/]"
+        )
+    console.print(
+        f"  [dim]Thresholds since 2025: {format_money(t.registration_threshold, cur)} per calendar "
+        f"year, {format_money(t.immediate_threshold, cur)} immediately. Turnover is not always "
+        "equal to gross — ask the tax adviser.[/]"
+    )
 
 
 @app.command("serve")

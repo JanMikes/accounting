@@ -36,6 +36,20 @@
 
     <section class="tiles" id="tiles" aria-label="Souhrn"></section>
 
+    <section class="card vat" id="vat" aria-label="Obrat a registrace k DPH">
+      <div class="table-head">
+        <h2>Obrat a registrace k DPH</h2>
+        <span class="muted small">faktury + Stripe (hrubě)</span>
+      </div>
+      <div class="meters" id="vat-meters"></div>
+      <figure class="sub-chart">
+        <figcaption class="muted small">Obrat po měsících (posledních 24 měsíců)</figcaption>
+        <div class="legend" id="vat-legend"></div>
+        <div class="chart" id="chart-turnover"></div>
+      </figure>
+      <p class="muted small" id="vat-foot"></p>
+    </section>
+
     <section class="charts">
       <figure class="card wide">
         <figcaption><span id="month-title">Po měsících</span></figcaption>
@@ -50,6 +64,25 @@
         <figcaption>Po letech</figcaption>
         <div class="chart" id="chart-years"></div>
       </figure>
+    </section>
+
+    <section class="card platform" id="platform" hidden aria-label="Příjmy přes Stripe">
+      <div class="table-head">
+        <h2>Příjmy přes Stripe</h2>
+        <span class="muted small" id="platform-note"></span>
+      </div>
+      <div class="chart" id="chart-platform"></div>
+      <div class="table-scroll">
+        <table id="platform-years">
+          <thead>
+            <tr>
+              <th>Rok</th><th class="num">Měsíců</th><th class="num">Plateb</th><th class="num">Hrubě</th>
+              <th class="num">Poplatky</th><th class="num">Čistě</th><th class="num">Vyplaceno na účet</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
     </section>
 
     <section class="card table-card">

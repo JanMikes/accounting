@@ -7,9 +7,11 @@ so every field is mapped by hand and amounts are stored as strings ('1234.50').
 from __future__ import annotations
 
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Any
 
 from accounting.domain.errors import ValidationError
+from accounting.domain.income.platform import PlatformMonth, SourceFile
 from accounting.domain.invoicing.client import Client, ContactPerson, RecurringItem
 from accounting.domain.invoicing.invoice import (
     Amendment,
@@ -295,3 +297,75 @@ def external_to_json(e: ExternalNumber) -> Json:
 
 def external_from_json(d: Json) -> ExternalNumber:
     return ExternalNumber(number=InvoiceNumber.parse(d["number"]), note=d.get("note"))
+
+
+# ── platform income (ADR 0009) ────────────────────────────────────────
+
+
+def _opt_money(value: Decimal | None) -> str | None:
+    return None if value is None else money_str(value)
+
+
+def platform_month_to_json(m: PlatformMonth) -> Json:
+    return {
+        "platform": m.platform,
+        "account_id": m.account_id,
+        "period": str(m.period),
+        "currency": m.currency,
+        "starting_balance": money_str(m.starting_balance),
+        "gross": money_str(m.gross),
+        "fees": money_str(m.fees),
+        "net": money_str(m.net),
+        "payouts": money_str(m.payouts),
+        "ending_balance": money_str(m.ending_balance),
+        "charge_count": m.charge_count,
+        "refunds": money_str(m.refunds),
+        "payout_count": m.payout_count,
+        "fee_invoice_amount": _opt_money(m.fee_invoice_amount),
+        "fee_invoice_tax": _opt_money(m.fee_invoice_tax),
+        "files": [
+            {
+                "report_type": f.report_type,
+                "run_id": f.run_id,
+                "path": f.path,
+                "sha256": f.sha256,
+                "size": f.size,
+            }
+            for f in m.files
+        ],
+        "fetched_at": m.fetched_at.isoformat() if m.fetched_at else None,
+    }
+
+
+def platform_month_from_json(d: Json) -> PlatformMonth:
+    def opt(key: str) -> Decimal | None:
+        return to_decimal(d[key]) if d.get(key) is not None else None
+
+    return PlatformMonth(
+        platform=d["platform"],
+        account_id=d["account_id"],
+        period=YearMonth.parse(d["period"]),
+        currency=d["currency"],
+        starting_balance=to_decimal(d["starting_balance"]),
+        gross=to_decimal(d["gross"]),
+        fees=to_decimal(d["fees"]),
+        net=to_decimal(d["net"]),
+        payouts=to_decimal(d["payouts"]),
+        ending_balance=to_decimal(d["ending_balance"]),
+        charge_count=int(d["charge_count"]),
+        refunds=to_decimal(d["refunds"]),
+        payout_count=int(d["payout_count"]),
+        fee_invoice_amount=opt("fee_invoice_amount"),
+        fee_invoice_tax=opt("fee_invoice_tax"),
+        files=tuple(
+            SourceFile(
+                report_type=f["report_type"],
+                run_id=f["run_id"],
+                path=f["path"],
+                sha256=f["sha256"],
+                size=int(f["size"]),
+            )
+            for f in d.get("files", [])
+        ),
+        fetched_at=datetime.fromisoformat(d["fetched_at"]) if d.get("fetched_at") else None,
+    )

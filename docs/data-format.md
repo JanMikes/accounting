@@ -24,11 +24,13 @@ it is the old single-book layout, served as the reserved profile `root` until
 │   ├── supplier.json        # the issuing business
 │   ├── clients.json         # clients (odběratelé)
 │   ├── invoices.json        # issued invoices + external numbers
+│   ├── platform_income.json # monthly settlements from Stripe (optional, ADR 0009)
 │   ├── .backups/            # 30 rolling copies per file, written before every change
 │   └── .lock                # flock for concurrent writers
 ├── vystavene-faktury/       # "Vydaná faktura - YYYYNNNN.pdf"
 ├── templates/invoice.html   # optional override of the packaged PDF template
 └── archive/                 # e.g. the original prototype JSON, kept after migration
+    └── stripe/<YYYY-MM>/<report_type>.csv   # raw Stripe reports behind each month
 ```
 
 Every JSON file has `"schema_version": 1`. Amounts are strings with two decimals. Dates are ISO
@@ -122,3 +124,47 @@ Numbering, external numbers and statistics are per book: two profiles may both h
 `origin`: `app` (issued here), `prototype` (migrated from the earlier prototype), `idoklad`
 (issued in iDoklad, migrated). Changing this format requires bumping `SCHEMA_VERSION` in
 `infrastructure/storage/serialization.py` and shipping a migration.
+
+## platform_income.json
+
+Monthly settlements from a payment platform (ADR 0009). Written only by
+`accounting stripe link` / `stripe sync`. A month is stored only after the reports reconcile,
+and a stored month is never overwritten.
+
+```json
+{
+  "schema_version": 1,
+  "accounts": [{"platform": "stripe", "account_id": "acct_…", "linked_at": "2026-12-01T09:00:00+00:00"}],
+  "months": [
+    {
+      "platform": "stripe",
+      "account_id": "acct_…",
+      "period": "2026-01",
+      "currency": "CZK",
+      "starting_balance": "97.00",
+      "gross": "250.00",
+      "fees": "8.00",
+      "net": "242.00",
+      "payouts": "150.00",
+      "ending_balance": "189.00",
+      "charge_count": 2,
+      "refunds": "0.00",
+      "payout_count": 1,
+      "fee_invoice_amount": "8.00",
+      "fee_invoice_tax": "0.00",
+      "files": [
+        {"report_type": "balance.summary.1", "run_id": "frr_…", "path": "archive/stripe/2026-01/balance.summary.1.csv",
+         "sha256": "…", "size": 412}
+      ],
+      "fetched_at": "2026-02-02T08:00:00+01:00"
+    }
+  ]
+}
+```
+
+- `gross`: what customers paid, minus refunds and disputes, before fees.
+- `fees`, `payouts` and `refunds` are positive amounts.
+- Invariants checked on load: `gross − fees = net` and
+  `starting_balance + net − payouts = ending_balance`.
+- `fee_invoice_*` are the totals of Stripe's monthly fee tax invoice (fees billed for that month,
+  so the timing differs from `fees`).

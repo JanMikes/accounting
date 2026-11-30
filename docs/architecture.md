@@ -25,9 +25,9 @@ composition root.
 
 | Layer | May import | Contains | Tested by |
 |---|---|---|---|
-| `domain` | `domain`, `localization` | `Invoice`, `LineItem`, `Client`, `Supplier`, `InvoiceNumber`, `BankAccount`, SPAYD, periods, money | `tests/unit` |
-| `application` | + `application` | `IssueInvoice`, `AmendInvoice`, `RegenerateInvoicePdf`, `AddClient`, `filter_invoices`, `build_overview`, ports | `tests/unit`, `tests/integration` |
-| `infrastructure` | + `application` | `Json*Repository`, `FileDocumentStore`, `WeasyPrintInvoiceRenderer`, `AresRegistry`, `load_settings`, `Workspace`/`Profile` (profiles), root→profile migration, legacy import | `tests/integration` |
+| `domain` | `domain`, `localization` | `Invoice`, `LineItem`, `Client`, `Supplier`, `InvoiceNumber`, `BankAccount`, SPAYD, periods, money, `PlatformMonth` + reconciliation, VAT thresholds | `tests/unit` |
+| `application` | + `application` | `IssueInvoice`, `AmendInvoice`, `RegenerateInvoicePdf`, `AddClient`, `SyncPlatformIncome` (+ Stripe CSV parsing), `filter_invoices`, `build_overview`, `build_platform_overview`, `build_turnover`, ports | `tests/unit`, `tests/integration` |
+| `infrastructure` | + `application` | `Json*Repository`, `FileDocumentStore`, `WeasyPrintInvoiceRenderer`, `AresRegistry`, `load_settings`, `Workspace`/`Profile` (profiles), root→profile migration, `StripeCliReports`, `JsonPlatformIncomeRepository`, legacy import | `tests/integration` |
 | `interfaces` | everything | `cli/` (typer app), `web/` (server, API handlers, static UI), `views.py` (JSON shapes) | `tests/integration` |
 
 The rule is enforced by `tests/unit/test_architecture.py` (AST scan of imports) and by ruff's
@@ -66,6 +66,15 @@ functions for one profile's container; `server.py` does routing by `/p/<slug>/`,
 security (127.0.0.1, Host check, same-Origin + JSON for POST, CSP, slugs looked up never joined
 into paths, PDFs served by invoice number only within the profile). Frontend is one HTML + one JS + one CSS file,
 no build step; charts are inline SVG.
+
+**Stripe sync** (`application/income/platform_sync.py`, ADR 0009)
+
+1. `plan()` checks that the Stripe CLI is logged into the linked account and lists the missing
+   closed months.
+2. `fetch()` requests four reports per month through the `PlatformReports` port and reconciles
+   them. The adapter is `infrastructure/stripe_cli.py`, which calls the Stripe CLI; tests use a
+   fake. Nothing is written in this step.
+3. `save()` archives the raw CSVs, then stores the months (refused if any month failed).
 
 ## Adding a module (e.g. expenses)
 

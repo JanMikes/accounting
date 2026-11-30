@@ -12,9 +12,10 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from accounting.application.income.platform_sync import SyncPlatformIncome
 from accounting.application.invoicing.amend_invoice import AmendInvoice, RegenerateInvoicePdf
 from accounting.application.invoicing.issue_invoice import IssueInvoice
-from accounting.application.ports import Clock, InvoiceRenderer
+from accounting.application.ports import Clock, InvoiceRenderer, PlatformReports
 from accounting.infrastructure.clock import SystemClock
 from accounting.infrastructure.config import DataLayout, Settings
 from accounting.infrastructure.pdf.renderer import WeasyPrintInvoiceRenderer
@@ -23,8 +24,10 @@ from accounting.infrastructure.storage.json_repositories import (
     FileDocumentStore,
     JsonClientRepository,
     JsonInvoiceRepository,
+    JsonPlatformIncomeRepository,
     JsonSupplierRepository,
 )
+from accounting.infrastructure.stripe_cli import StripeCliReports
 
 
 @dataclass(frozen=True)
@@ -40,6 +43,8 @@ class Container:
     issue_invoice: IssueInvoice
     amend_invoice: AmendInvoice
     regenerate_pdf: RegenerateInvoicePdf
+    platform_income: JsonPlatformIncomeRepository
+    sync_stripe: SyncPlatformIncome
 
     @property
     def layout(self) -> DataLayout:
@@ -51,6 +56,7 @@ def build_container(
     profile: Profile,
     clock: Clock | None = None,
     renderer: InvoiceRenderer | None = None,
+    stripe_reports: PlatformReports | None = None,
 ) -> Container:
     clock = clock or SystemClock()
     layout = profile.layout
@@ -59,6 +65,7 @@ def build_container(
     invoices = JsonInvoiceRepository(layout)
     documents = FileDocumentStore(layout)
     renderer = renderer or WeasyPrintInvoiceRenderer(override_dir=layout.templates_dir)
+    platform_income = JsonPlatformIncomeRepository(layout)
     return Container(
         settings=settings,
         profile=profile,
@@ -71,6 +78,10 @@ def build_container(
         issue_invoice=IssueInvoice(supplier, clients, invoices, renderer, documents, clock),
         amend_invoice=AmendInvoice(invoices, renderer, documents, clock),
         regenerate_pdf=RegenerateInvoicePdf(invoices, renderer, documents),
+        platform_income=platform_income,
+        sync_stripe=SyncPlatformIncome(
+            platform_income, stripe_reports or StripeCliReports(), clock
+        ),
     )
 
 

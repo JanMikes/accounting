@@ -6,10 +6,13 @@ Every write is read-modify-write under an exclusive lock, atomic, with a rolling
 
 from __future__ import annotations
 
-from pathlib import Path
+from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from accounting.domain.errors import NotFoundError, ValidationError
+from accounting.domain.income.platform import PlatformMonth
 from accounting.domain.invoicing.client import Client
 from accounting.domain.invoicing.invoice import ExternalNumber, Invoice
 from accounting.domain.invoicing.numbering import InvoiceNumber
@@ -165,3 +168,65 @@ class FileDocumentStore:
     def invoice_pdf_path(self, number: InvoiceNumber) -> Path | None:
         path = self._layout.invoice_pdf(str(number))
         return path if path.exists() else None
+
+
+class JsonPlatformIncomeRepository:
+    """`data/platform_income.json` + raw reports under `archive/<platform>/<YYYY-MM>/`."""
+
+    def __init__(self, layout: DataLayout) -> None:
+        self._layout = layout
+
+    def _document(self) -> dict[str, Any]:
+        path = self._layout.platform_income_file
+        if not path.exists():
+            return {"schema_version": ser.SCHEMA_VERSION, "accounts": [], "months": []}
+        return _load(path, "months")
+
+    def linked_account(self, platform: str) -> str | None:
+        return next(
+            (a["account_id"] for a in self._document()["accounts"] if a["platform"] == platform),
+            None,
+        )
+
+    def link(self, platform: str, account_id: str) -> None:
+        with exclusive_lock(self._layout.lock_file):
+            document = self._document()
+            if any(a["platform"] == platform for a in document["accounts"]):
+                raise ValidationError(f"This profile is already linked to a {platform} account")
+            document["accounts"].append(
+                {
+                    "platform": platform,
+                    "account_id": account_id,
+                    "linked_at": datetime.now(UTC).isoformat(timespec="seconds"),
+                }
+            )
+            write_json(self._layout.platform_income_file, document, self._layout.backups_dir)
+
+    def months(self, platform: str | None = None) -> list[PlatformMonth]:
+        months = [ser.platform_month_from_json(m) for m in self._document()["months"]]
+        return sorted(
+            (m for m in months if platform is None or m.platform == platform),
+            key=lambda m: (m.platform, m.period),
+        )
+
+    def _archive_path(self, relative: str) -> Path:
+        rel = PurePosixPath(relative)
+        if rel.is_absolute() or ".." in rel.parts or rel.parts[:1] != ("archive",):
+            raise ValidationError(f"Refusing to write outside the archive: {relative}")
+        return self._layout.root / rel
+
+    def add_months(self, months: Sequence[PlatformMonth], files: Mapping[str, bytes]) -> None:
+        with exclusive_lock(self._layout.lock_file):
+            document = self._document()
+            stored = {(m["platform"], m["period"]) for m in document["months"]}
+            for month in months:
+                if (month.platform, str(month.period)) in stored:
+                    raise ValidationError(f"{month.platform} {month.period} is already stored")
+            for relative, content in files.items():  # evidence first, then the records
+                target = self._archive_path(relative)
+                if target.exists() and target.read_bytes() != content:
+                    raise ValidationError(f"{relative} exists with different content")
+                atomic_write_bytes(target, content)
+            document["months"].extend(ser.platform_month_to_json(m) for m in months)
+            document["months"].sort(key=lambda m: (m["platform"], m["period"]))
+            write_json(self._layout.platform_income_file, document, self._layout.backups_dir)

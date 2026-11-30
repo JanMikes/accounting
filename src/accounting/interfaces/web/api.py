@@ -16,7 +16,9 @@ from accounting.application.invoicing.issue_invoice import (
     ItemInput,
 )
 from accounting.application.invoicing.queries import InvoiceFilter, filter_invoices
+from accounting.application.reporting.platform import build_platform_overview
 from accounting.application.reporting.stats import build_overview
+from accounting.application.reporting.turnover import build_turnover
 from accounting.bootstrap import Books, Container
 from accounting.domain.errors import DomainError, NotFoundError, ValidationError
 from accounting.domain.invoicing.numbering import next_invoice_number
@@ -123,14 +125,28 @@ def invoices(c: Container, query: dict[str, str]) -> Response:
 
 
 def overview(c: Container, query: dict[str, str]) -> Response:
+    year = _int(query, "year")
+    client_id = query.get("client") or None
+    invoices = c.invoices.all()
     result = build_overview(
-        c.invoices.all(),
+        invoices,
         today=c.clock.today(),
         currency=c.settings.currency,
-        client_id=query.get("client") or None,
-        year=_int(query, "year"),
+        client_id=client_id,
+        year=year,
     )
-    return Response(200, views.overview_json(result))
+    payload = views.overview_json(result)
+    platform_months = c.platform_income.months()
+    # platform income has no clients: only part of the unfiltered overview
+    payload["platform"] = (
+        None
+        if client_id
+        else views.platform_overview_json(build_platform_overview(platform_months, "stripe", year))
+    )
+    payload["turnover"] = views.turnover_json(
+        build_turnover(invoices, platform_months, c.clock.today(), c.settings.currency)
+    )
+    return Response(200, payload)
 
 
 def _command(body: dict[str, Any]) -> IssueInvoiceCommand:

@@ -37,6 +37,7 @@ uv run accounting --help     # the CLI
 uv run accounting profiles list               # issuer profiles (one book each)
 uv run accounting --profile <slug> <command>  # work on one profile (or ACCOUNTING_PROFILE)
 uv run accounting serve      # web UI on http://127.0.0.1:8765 (/p/<slug>/ per profile)
+uv run accounting -p <slug> stripe sync --dry-run   # monthly Stripe settlements (ADR 0009)
 ```
 
 System dependency: WeasyPrint needs pango (`brew install pango` / apt `libpango-1.0-0`).
@@ -62,7 +63,8 @@ src/accounting/
   application/     use cases + ports (Protocols) — orchestrates domain via ports
     invoicing/     IssueInvoice (prepare → issue), AmendInvoice, AddClient, SetUpSupplier,
                    RegisterExternalNumber, queries
-    reporting/     stats (overview per year / month / client, rolling 12 months)
+    income/        SyncPlatformIncome (Stripe monthly settlements), Stripe CSV parsing
+    reporting/     stats (per year / month / client), platform overview, turnover (VAT check)
   infrastructure/  adapters: JSON storage, WeasyPrint PDF, ARES, config, clock, legacy import,
                    profiles (Workspace/Profile/resolution), root→profile migration
   interfaces/      CLI (typer) and web (stdlib http.server + vanilla JS), views.py = JSON shapes
@@ -84,6 +86,8 @@ domain → nothing; application → domain; infrastructure → application/domai
 - Profiles are fully isolated (ADR 0008): never read or write another profile's files, never
   join a user-supplied slug into a path (look it up in `Workspace.profiles()`).
 - Every writing recap and overview shows the issuer (`context.issuer_banner`).
+- Stripe is reached only through the Stripe CLI (its own login); the app never handles a
+  Stripe key. Tests use `tests/stripe_fakes.py` (fictional CSVs) — never copy a real export.
 - Errors meant for the user are `DomainError` subclasses with a readable message.
 - Glossary Czech ↔ English: `docs/domain.md#glossary`.
 

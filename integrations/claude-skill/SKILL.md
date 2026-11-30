@@ -66,6 +66,21 @@ Never issue without the user's explicit confirmation of the recap.
 - Web overview with charts and a form: `acc serve` → http://127.0.0.1:8765, each issuer under
   `/p/<slug>/`, switcher in the header
 
+## Stripe income (profiles linked to a Stripe account)
+
+Some issuers are paid through Stripe. Their income is stored as monthly settlements, not
+invoices. To bring it up to date (monthly, or when the user asks "backfill/sync Stripe"):
+
+1. `acc --profile <slug> stripe sync --dry-run`: fetches every missing closed month, checks
+   that the numbers reconcile and shows a table. If it says the CLI is logged into a different
+   account or the login expired, ask the user to run `stripe login` in their own terminal.
+   Never work around the account check.
+2. Show the table, then `acc --profile <slug> stripe sync --yes`.
+
+Overview: `acc --profile <slug> stripe months`. `acc --profile <slug> stats` also shows the
+**turnover for the VAT check** (calendar year and rolling 12 months against 2 000 000 Kč).
+Report those figures as they are; whether VAT registration applies is for the tax adviser.
+
 ## Corrections
 
 Issued invoices are never changed silently. Only on the user's explicit request:
