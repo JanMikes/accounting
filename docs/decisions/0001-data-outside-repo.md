@@ -9,7 +9,8 @@ clients, bank accounts and the supplier's personal details must never be publish
 through git history, commit metadata, test fixtures or documentation.
 
 ## Decision
-- All data lives in a separate data directory (default `~/Documents/Fakturace`, iCloud-backed).
+- All data lives in a separate data directory (the data root; one book per issuer profile,
+  ADR 0008) (default `~/Documents/Fakturace`, iCloud-backed).
   Resolution order: `--data-dir` → `ACCOUNTING_DATA_DIR` → `data_dir` in config
   (`ACCOUNTING_CONFIG` → `<repo>/config.toml` → `~/.config/accounting/config.toml`) → default.
   `config.toml` is git-ignored; `config.example.toml` is committed.
@@ -22,5 +23,6 @@ through git history, commit metadata, test fixtures or documentation.
 
 ## Consequences
 The guard can only find values present in the local data dir, so it is strongest on the
-maintainer's machine. In CI it degrades to structural checks + gitleaks. The supplier's own name
-is treated as public (it is the GitHub account owner's name).
+maintainer's machine. In CI it degrades to structural checks + gitleaks. Only the repository's git identity name is
+treated as public (it is in LICENSE and every commit); every other issuer's name is private
+(ADR 0008).

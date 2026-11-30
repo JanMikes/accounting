@@ -9,7 +9,8 @@ All examples are fictional.
 |---|---|---|
 | faktura (vydaná) | `Invoice` | issued invoice, immutable record |
 | položka | `LineItem` | description, quantity, unit (`ks`), unit price |
-| dodavatel | `Supplier` | the business issuing invoices — one per data directory |
+| vystavovatel / profil | profile | one issuer's complete, independent book (ADR 0008) |
+| dodavatel | `Supplier` | the issuer of a profile's invoices — exactly one per profile |
 | odběratel / kontakt / subjekt | `Client` | who we invoice |
 | IČ / IČO | `company_id` | company registration number |
 | DIČ | `vat_id` | VAT id; only VAT payers print it |
@@ -23,13 +24,32 @@ All examples are fictional.
 | měsíční paušál | `RecurringItem` | monthly recurring line |
 | oprava | `Amendment` | explicit correction, history kept |
 
+## Issuer profiles
+
+- Each issuer has a **profile**: its own supplier, clients, invoices, number series, PDFs and
+  statistics (and later expenses). Nothing is shared between profiles; an invoice in one profile
+  is invisible in another, and both may use `20260001`.
+- The profile is chosen per command: `--profile` → env `ACCOUNTING_PROFILE` → `default_profile`
+  in config → the only profile → otherwise an error listing the profiles.
+- **Never issue under the wrong issuer:** with several profiles, writing commands require the
+  profile named for that invocation (`--profile` or the env var); the config default only
+  serves read-only commands. Every recap and overview shows the issuer's name first. In the web
+  UI the profile is part of the URL (`/p/<slug>/`) and issuing re-checks it.
+- A new issuer: `profiles create <slug>` → `--profile <slug> init --ic …` (prefilled from ARES,
+  shown before saving). An existing series is continued by registering the last number issued
+  elsewhere as an external number (`invoices external add <number>`).
+- VAT payers (plátce DPH) are not supported yet: `init --vat-payer` is refused and issuing for a
+  supplier marked `vat_payer` is refused.
+
 ## Numbering
 
 - Format `YYYYNNNN`; e.g. `20260007`.
 - The year comes from the **issue date**. Next number = highest used number of that year + 1;
   the first invoice of a year is `YYYY0001`.
+- The series is **per profile** (each issuer numbers independently).
 - Used numbers include **external numbers** (issued outside the app without details on file).
-  They block reuse but are not invoices and never appear in statistics.
+  They block reuse but are not invoices and never appear in statistics. Register one with
+  `accounting invoices external add <number> [--note …]` (recap first).
 - You cannot issue into a year older than the newest used year.
 - Within a year, the issue date may not be earlier than the latest issued invoice's issue date
   (numbers follow dates).
@@ -80,6 +100,7 @@ values, and the PDF is re-rendered.
 
 ## Statistics
 
+- Per profile: statistics never mix issuers; the output names the issuer.
 - Accrual view: invoices count by **issue date** (not payment date — payments are not tracked yet).
 - One currency at a time (default CZK); others are counted as excluded, never summed in.
 - Rolling 12 months: issue date in (today − 1 year, today].
